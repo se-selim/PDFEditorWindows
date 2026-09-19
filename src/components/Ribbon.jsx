@@ -1,0 +1,380 @@
+import React from 'react';
+import { useStore, useActive } from '../state/store.js';
+import { Icon, ColorSwatch, Slider, ProBadge } from './ui.jsx';
+import { launchTool, TOOLS } from '../tools/registry.js';
+import { pageOp, flattenActive } from '../state/menuActions.js';
+import * as ops from '../core/pdfOps.js';
+import { printTab } from '../core/print.js';
+
+export const RIBBON_TABS = [
+  ['home', 'Home', 'House', '#2563eb'], ['comment', 'Comment', 'PenLine', '#f59e0b'], ['view', 'View', 'Eye', '#a855f7'],
+  ['document', 'Document', 'FileText', '#22c55e'], ['convert', 'Convert', 'ArrowLeftRight', '#ec4899'], ['tools', 'Tools', 'Wrench', '#06b6d4'],
+  ['protect', 'Protect', 'ShieldCheck', '#ef4444'], ['ai', 'AI Assistant', 'Sparkles', '#8b5cf6'],
+];
+
+function Group({ title, children }) { return <div className="rb-group"><div className="rb-items">{children}</div><div className="rb-title">{title}</div></div>; }
+function Item({ icon, label, onClick, active, disabled, title, pro, badge }) {
+  const isPro = useStore((s) => s.license.isPro);
+  return (
+    <button className={`rb-item ${active ? 'active' : ''}`} onClick={onClick} disabled={disabled} title={title || label.replace('\n', ' ')}>
+      <span className="rb-icon"><Icon name={icon} size={21} />{pro && !isPro && <span className="rb-pro">PRO</span>}{badge && <span className="rb-badge">{badge}</span>}</span>
+      <span className="rb-label">{label}</span>
+    </button>
+  );
+}
+function Small({ icon, label, onClick, active, disabled, pro }) {
+  const isPro = useStore((s) => s.license.isPro);
+  return <button className={`rb-small ${active ? 'active' : ''}`} onClick={onClick} disabled={disabled} title={label}><Icon name={icon} size={13} /><span>{label}</span>{pro && !isPro && <ProBadge />}</button>;
+}
+function Column({ children }) { return <div className="rb-column">{children}</div>; }
+
+const launch = (id) => () => launchTool(id, useStore.getState());
+const proOf = (id) => TOOLS.find((t) => t.id === id)?.pro;
+
+export default function Ribbon() {
+  const ribbonTab = useStore((s) => s.ui.ribbonTab);
+  const setUi = useStore((s) => s.setUi);
+  return (
+    <div className="ribbon">
+      <div className="rb-tabs">
+        {RIBBON_TABS.map(([id, label, icon, color]) => (
+          <button key={id} className={`rb-tab ${ribbonTab === id ? 'active' : ''}`} style={{ '--tab': color }} onClick={() => setUi({ ribbonTab: id })}><Icon name={icon} size={13} />{label}</button>
+        ))}
+        <QuickNav />
+      </div>
+      <div className="rb-content" style={{ '--tab': RIBBON_TABS.find((t) => t[0] === ribbonTab)?.[3] }}>
+        {ribbonTab === 'home' && <HomeTab />}
+        {ribbonTab === 'comment' && <CommentTab />}
+        {ribbonTab === 'view' && <ViewTab />}
+        {ribbonTab === 'document' && <DocumentTab />}
+        {ribbonTab === 'convert' && <ConvertTab />}
+        {ribbonTab === 'tools' && <ToolsTab />}
+        {ribbonTab === 'protect' && <ProtectTab />}
+        {ribbonTab === 'ai' && <AITab />}
+      </div>
+    </div>
+  );
+}
+
+function QuickNav() {
+  const tab = useActive();
+  const { prevPage, nextPage, zoomIn, zoomOut, setZoom, zoomFit, zoomWidth } = useStore();
+  if (!tab?.pdf) return null;
+  return (
+    <div className="rb-quick">
+      <span className="rb-pill"><button onClick={prevPage} disabled={tab.page <= 1}><Icon name="ChevronLeft" size={12} /></button><b>{tab.page}/{tab.numPages}</b><button onClick={nextPage} disabled={tab.page >= tab.numPages}><Icon name="ChevronRight" size={12} /></button></span>
+      <span className="rb-pill"><button onClick={zoomOut}><Icon name="Minus" size={12} /></button>
+        <select value="" onChange={(e) => { const v = e.target.value; if (v === 'fit') zoomFit(); else if (v === 'width') zoomWidth(); else setZoom(Number(v)); }} className="zoom-select">
+          <option value="" hidden>{Math.round(tab.zoom * 100)}%</option>
+          {[0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4].map((z) => <option key={z} value={z}>{z * 100}%</option>)}
+          <option value="fit">Fit page</option><option value="width">Fit width</option>
+        </select>
+        <button onClick={zoomIn}><Icon name="Plus" size={12} /></button></span>
+    </div>
+  );
+}
+
+function HomeTab() {
+  const s = useStore();
+  const tab = useActive();
+  const has = !!tab?.pdf;
+  const tool = s.ui.tool;
+  const openFiles = async () => { const paths = await window.pdfEditor.openFiles({ kind: 'pdf', multi: true }); for (const p of paths || []) await s.openPath(p); };
+  return <>
+    <Group title="File">
+      <Item icon="FolderOpen" label="Open" onClick={openFiles} title="Open PDF (Ctrl+O)" />
+      <Item icon="Save" label="Save" onClick={() => s.saveTab(tab.id)} disabled={!has} active={has && (tab.dirty || tab.annots.length > 0)} title="Save (Ctrl+S)" />
+      <Item icon="LayoutGrid" label={'All\nTools'} onClick={() => s.setUi({ allTools: true })} title="Browse every tool (Ctrl+Shift+A)" />
+    </Group>
+    <Group title="Tools">
+      <Item icon="Hand" label="Hand" active={tool === 'hand'} onClick={() => s.setTool('hand')} title="Hand / scroll tool (H)" />
+      <Item icon="TextCursor" label="Select" active={tool === 'select'} onClick={() => s.setTool('select')} title="Select text (V)" />
+      <Item icon="Type" label={'Add\nText'} active={tool === 'text'} onClick={() => s.setTool('text')} disabled={!has} title="Add a text box — click on the page and type" />
+      <Item icon="PenLine" label="Sign" onClick={launch('signature')} disabled={!has} title="Add a signature" />
+      <Item icon="Scan" label="Snapshot" active={tool === 'snapshot'} onClick={() => s.setTool('snapshot')} disabled={!has} title="Drag a region to copy it to the clipboard" />
+    </Group>
+    <Group title="Zoom">
+      <Item icon="ZoomIn" label={'Zoom\nIn'} onClick={s.zoomIn} disabled={!has} />
+      <Item icon="ZoomOut" label={'Zoom\nOut'} onClick={s.zoomOut} disabled={!has} />
+      <Column>
+        <Small icon="Maximize" label="Fit Page" onClick={s.zoomFit} disabled={!has} active={tab?.zoomMode === 'fit'} />
+        <Small icon="MoveHorizontal" label="Fit Width" onClick={s.zoomWidth} disabled={!has} active={tab?.zoomMode === 'width'} />
+        <Small icon="CircleDot" label="Actual Size" onClick={() => s.setZoom(1)} disabled={!has} />
+      </Column>
+    </Group>
+    <Group title="View">
+      <Item icon="RotateCcw" label={'Rotate\nLeft'} onClick={() => pageOp('Rotate left', (b) => ops.rotatePages(b, [tab.page - 1], -90))} disabled={!has} />
+      <Item icon="RotateCw" label={'Rotate\nRight'} onClick={() => pageOp('Rotate right', (b) => ops.rotatePages(b, [tab.page - 1], 90))} disabled={!has} />
+      <Column>
+        {[['single', 'Single Page', 'File'], ['continuous', 'Continuous', 'FileText'], ['two', 'Two Pages', 'BookOpen'], ['twoContinuous', 'Two Continuous', 'BookOpenText']].map(([m, l, i]) => (
+          <Small key={m} icon={i} label={l} active={tab?.displayMode === m} onClick={() => s.setDisplayMode(m)} disabled={!has} />
+        ))}
+      </Column>
+    </Group>
+    <Group title="Navigate">
+      <Item icon="ChevronsLeft" label={'First\nPage'} onClick={s.firstPage} disabled={!has} />
+      <Item icon="ChevronLeft" label={'Prev\nPage'} onClick={s.prevPage} disabled={!has} />
+      <Item icon="ChevronRight" label={'Next\nPage'} onClick={s.nextPage} disabled={!has} />
+      <Item icon="ChevronsRight" label={'Last\nPage'} onClick={s.lastPage} disabled={!has} />
+      <Column>
+        <Small icon="ArrowLeft" label="Back" onClick={s.historyBack} disabled={!has || !(tab.historyIndex > 0)} />
+        <Small icon="ArrowRight" label="Forward" onClick={s.historyForward} disabled={!has || !(tab.historyIndex < tab.history.length - 1)} />
+        <Small icon="Copy" label="Duplicate Page" onClick={() => pageOp('Duplicate page', (b) => ops.duplicatePage(b, tab.page - 1), { page: tab.page + 1 })} disabled={!has} />
+      </Column>
+    </Group>
+    <Group title="View Mode">
+      <Item icon="BookOpen" label={'Reading\nMode'} active={s.ui.readingMode} onClick={() => s.setUi((u) => ({ readingMode: !u.readingMode }))} disabled={!has} title="Distraction-free reading (Ctrl+Alt+R)" />
+    </Group>
+    <Group title="Markup">
+      <Item icon="Highlighter" label="Highlight" active={tool === 'highlight'} onClick={() => s.setTool('highlight')} disabled={!has} />
+      <Item icon={tab?.bookmarks?.includes(tab?.page) ? 'BookmarkCheck' : 'Bookmark'} label="Bookmark" active={tab?.bookmarks?.includes(tab?.page)} onClick={() => s.toggleBookmark()} disabled={!has} title="Toggle bookmark (Ctrl+B)" />
+    </Group>
+  </>;
+}
+
+function CommentTab() {
+  const s = useStore();
+  const tab = useActive();
+  const has = !!tab?.pdf;
+  const tool = s.ui.tool;
+  const st = s.style;
+  const T = (id, icon, label, title) => <Item icon={icon} label={label} active={tool === id} onClick={() => s.setTool(id)} disabled={!has} title={title} />;
+  return <>
+    <Group title="Text Markup">
+      {T('highlight', 'Highlighter', 'Highlight', 'Highlight — drag over text')}
+      {T('underline', 'Underline', 'Underline', 'Underline — drag over text')}
+      {T('strikethrough', 'Strikethrough', 'Strikeout', 'Strikethrough — drag over text')}
+    </Group>
+    <Group title="Typewriter">
+      {T('text', 'Type', 'Text Box', 'Insert text box — click on the page and type')}
+      {T('note', 'StickyNote', 'Sticky\nNote', 'Insert sticky note')}
+      <Column>
+        <label className="rb-field"><Icon name="ALargeSmall" size={13} /><select className="rb-select" value={st.fontSize} onChange={(e) => s.setStyle({ fontSize: Number(e.target.value) })}>{[8, 10, 12, 14, 16, 18, 20, 24, 28, 36, 48, 64].map((n) => <option key={n} value={n}>{n} pt</option>)}</select></label>
+        <label className="rb-field"><Icon name="Palette" size={13} /><span>Text</span><input type="color" value={st.textColor} onChange={(e) => s.setStyle({ textColor: e.target.value })} /></label>
+      </Column>
+    </Group>
+    <Group title="Drawing">
+      {T('ink', 'Pencil', 'Draw', 'Freehand drawing')}
+      {T('rect', 'Square', 'Rectangle', 'Draw rectangle')}
+      {T('circle', 'Circle', 'Circle', 'Draw circle')}
+      {T('line', 'Minus', 'Line', 'Draw line')}
+      {T('arrow', 'MoveUpRight', 'Arrow', 'Draw arrow')}
+    </Group>
+    <Group title="Stamps & Signature">
+      <Item icon="Stamp" label="Stamp" onClick={launch('stamp')} disabled={!has} />
+      <Item icon="PenLine" label="Signature" onClick={launch('signature')} disabled={!has} />
+      <Item icon="ImagePlus" label={'Insert\nImage'} onClick={launch('insertImage')} disabled={!has} title="Place an image on the page" />
+    </Group>
+    <Group title="Style">
+      <div className="rb-style">
+        <ColorSwatch value={st.color} onChange={(c) => s.setStyle({ color: c })} />
+        <Slider label="Opacity" min={0.1} max={1} step={0.05} value={st.opacity} onChange={(v) => s.setStyle({ opacity: v })} format={(v) => `${Math.round(v * 100)}%`} />
+        <Slider label="Width" min={1} max={12} step={0.5} value={st.width} onChange={(v) => s.setStyle({ width: v })} format={(v) => `${v}px`} />
+      </div>
+    </Group>
+    <Group title="Manage">
+      <Item icon="Undo2" label="Undo" onClick={s.undo} disabled={!has || !tab.undo.length} title="Undo (Ctrl+Z)" />
+      <Item icon="Redo2" label="Redo" onClick={s.redo} disabled={!has || !tab.redo.length} title="Redo (Ctrl+Shift+Z)" />
+      <Item icon="ListChecks" label={'Annot.\nList'} onClick={() => s.setUi({ sidebarVisible: true, sidebarTab: 'annotations' })} disabled={!has} />
+      <Item icon="BadgeCheck" label="Flatten" onClick={flattenActive} disabled={!has} title="Flatten annotations into page content" />
+    </Group>
+  </>;
+}
+
+function ViewTab() {
+  const s = useStore();
+  const tab = useActive();
+  const has = !!tab?.pdf;
+  const ui = s.ui;
+  const panels = [['thumbnails', 'Thumbnails', 'LayoutGrid'], ['bookmarks', 'Bookmarks', 'Bookmark'], ['search', 'Search', 'Search'], ['annotations', 'Annotations', 'MessageSquare'], ['attachments', 'Attachments', 'Paperclip'], ['layers', 'Layers', 'Layers']];
+  return <>
+    <Group title="Panels">
+      <Item icon="PanelLeft" label="Sidebar" active={ui.sidebarVisible} onClick={() => s.setUi((u) => ({ sidebarVisible: !u.sidebarVisible }))} disabled={!has} title="Toggle sidebar (Ctrl+Alt+1)" />
+      <Column>
+        {panels.slice(0, 3).map(([id, l, i]) => <Small key={id} icon={i} label={l} active={ui.sidebarVisible && ui.sidebarTab === id} onClick={() => s.setUi({ sidebarVisible: true, sidebarTab: id })} disabled={!has} />)}
+      </Column>
+      <Column>
+        {panels.slice(3).map(([id, l, i]) => <Small key={id} icon={i} label={l} active={ui.sidebarVisible && ui.sidebarTab === id} onClick={() => s.setUi({ sidebarVisible: true, sidebarTab: id })} disabled={!has} />)}
+      </Column>
+    </Group>
+    <Group title="Page Display">
+      {[['single', 'Single\nPage', 'File'], ['continuous', 'Continuous', 'FileText'], ['two', 'Two\nPages', 'BookOpen'], ['twoContinuous', 'Two\nContinuous', 'BookOpenText']].map(([m, l, i]) => (
+        <Item key={m} icon={i} label={l} active={tab?.displayMode === m} onClick={() => s.setDisplayMode(m)} disabled={!has} />
+      ))}
+    </Group>
+    <Group title="Zoom">
+      <Item icon="ZoomIn" label={'Zoom\nIn'} onClick={s.zoomIn} disabled={!has} />
+      <Item icon="ZoomOut" label={'Zoom\nOut'} onClick={s.zoomOut} disabled={!has} />
+      <Item icon="Maximize" label={'Fit\nPage'} onClick={s.zoomFit} disabled={!has} active={tab?.zoomMode === 'fit'} />
+      <Item icon="MoveHorizontal" label={'Fit\nWidth'} onClick={s.zoomWidth} disabled={!has} active={tab?.zoomMode === 'width'} />
+    </Group>
+    <Group title="Appearance">
+      <Item icon={ui.nightMode ? 'Moon' : 'MoonStar'} label={'Night\nMode'} active={ui.nightMode} onClick={() => s.setUi((u) => ({ nightMode: !u.nightMode }))} title="Invert page colours (Ctrl+Alt+N)" />
+      <Item icon="Expand" label={'Full\nScreen'} onClick={() => window.pdfEditor.windowFullScreen()} />
+      <Column>
+        {[['auto', 'Auto theme', 'SunMoon'], ['light', 'Light theme', 'Sun'], ['dark', 'Dark theme', 'Moon']].map(([t, l, i]) => <Small key={t} icon={i} label={l} active={s.settings.theme === t} onClick={() => s.saveSettings({ theme: t })} />)}
+      </Column>
+    </Group>
+    <Group title="Compare">
+      <Item icon="Columns2" label={'Compare\nPDFs'} active={ui.compareMode} onClick={launch('compare')} disabled={!has} pro />
+    </Group>
+  </>;
+}
+
+function DocumentTab() {
+  const s = useStore();
+  const tab = useActive();
+  const has = !!tab?.pdf;
+  return <>
+    <Group title="Pages">
+      <Item icon="RotateCcw" label={'Rotate\nLeft'} onClick={() => pageOp('Rotate left', (b) => ops.rotatePages(b, [tab.page - 1], -90))} disabled={!has} />
+      <Item icon="RotateCw" label={'Rotate\nRight'} onClick={() => pageOp('Rotate right', (b) => ops.rotatePages(b, [tab.page - 1], 90))} disabled={!has} />
+      <Item icon="Trash2" label={'Delete\nPage'} onClick={() => { if (tab.numPages <= 1) return s.toast('A document must keep at least one page.', { error: true }); pageOp('Delete page', (b) => ops.deletePages(b, [tab.page - 1]), { page: Math.min(tab.page, tab.numPages - 1) }); }} disabled={!has} />
+      <Column>
+        <Small icon="ArrowUp" label="Move Up" onClick={() => pageOp('Move page up', (b) => ops.movePage(b, tab.page - 1, tab.page - 2), { page: tab.page - 1 })} disabled={!has || tab.page <= 1} />
+        <Small icon="ArrowDown" label="Move Down" onClick={() => pageOp('Move page down', (b) => ops.movePage(b, tab.page - 1, tab.page), { page: tab.page + 1 })} disabled={!has || tab.page >= tab?.numPages} />
+        <Small icon="RefreshCw" label="Rotate All" onClick={() => pageOp('Rotate all pages', (b) => ops.rotatePages(b, [...Array(tab.numPages).keys()], 90))} disabled={!has} />
+      </Column>
+    </Group>
+    <Group title="Insert">
+      <Item icon="FilePlus" label={'Blank\nPage'} onClick={launch('blankPage')} disabled={!has} title="Insert blank page after current" />
+      <Item icon="Stamp" label="Stamp" onClick={launch('stamp')} disabled={!has} />
+      <Item icon="Crop" label={'Crop\nPage'} onClick={launch('crop')} disabled={!has} />
+      <Item icon="Paperclip" label="Attach" onClick={() => s.setUi({ sidebarVisible: true, sidebarTab: 'attachments' })} disabled={!has} title="Attach a file" />
+    </Group>
+    <Group title="Organize">
+      <Item icon="GitMerge" label={'Merge\nPDFs'} onClick={launch('merge')} />
+      <Item icon="Scissors" label={'Split\nPDF'} onClick={launch('split')} disabled={!has} />
+      <Item icon="FileOutput" label={'Extract\nPages'} onClick={launch('split')} disabled={!has} title="Extract a page range to a new file" />
+      <Item icon="Image" label={'Export\nImages'} onClick={launch('exportImages')} disabled={!has} />
+      <Item icon="FileDown" label="Compress" onClick={launch('compress')} disabled={!has} pro />
+    </Group>
+    <Group title="File">
+      <Item icon="Printer" label="Print" onClick={() => printTab(tab)} disabled={!has} title="Print (Ctrl+P)" />
+      <Item icon="Info" label="Properties" onClick={() => s.openSheet('properties')} disabled={!has} />
+      <Item icon="Save" label={'Save\nAs'} onClick={() => s.saveTab(tab.id, { as: true })} disabled={!has} />
+    </Group>
+  </>;
+}
+
+function ConvertTab() {
+  const tab = useActive();
+  const has = !!tab?.pdf;
+  return <>
+    <Group title="Documents">
+      <Item icon="ArrowLeftRight" label={'Convert\nDocuments'} onClick={launch('convert')} pro title="Office ↔ PDF (Word, Excel, PowerPoint, ODF, EPUB)" />
+    </Group>
+    <Group title="From PDF">
+      <Item icon="FileType" label={'PDF to\nWord'} onClick={launch('convert')} disabled={!has} pro title="Convert this PDF to Word with LibreOffice" />
+      <Item icon="FileText" label={'Export\nto Word'} onClick={launch('wordExport')} disabled={!has} pro title="Export PDF text as Word/RTF/Markdown/HTML" />
+      <Item icon="Image" label={'PDF to\nImages'} onClick={launch('exportImages')} disabled={!has} />
+      <Item icon="ImagePlus" label={'Extract\nImages'} onClick={launch('extractImages')} disabled={!has} />
+    </Group>
+    <Group title="To PDF">
+      <Item icon="Images" label={'Images\nto PDF'} onClick={launch('imagesToPdf')} />
+      <Item icon="Globe" label={'Webpage\nto PDF'} onClick={launch('webpage')} />
+      <Item icon="FileText" label={'Markdown\nto PDF'} onClick={launch('markdown')} />
+      <Item icon="Camera" label={'Scan\nto PDF'} onClick={launch('camera')} />
+    </Group>
+    <Group title="Images">
+      <Item icon="ImageDown" label={'Convert\nImages'} onClick={launch('imageConvert')} title="HEIC/WEBP/PNG/JPG/TIFF" />
+    </Group>
+  </>;
+}
+
+function ToolsTab() {
+  const tab = useActive();
+  const has = !!tab?.pdf;
+  const P = (id) => !!proOf(id);
+  return <>
+    <Group title="Create">
+      <Item icon="Images" label={'Images\nto PDF'} onClick={launch('imagesToPdf')} />
+      <Item icon="Globe" label={'Webpage\nto PDF'} onClick={launch('webpage')} />
+      <Item icon="FileText" label={'Markdown\nto PDF'} onClick={launch('markdown')} />
+      <Item icon="Layers" label={'PDF\nOverlay'} onClick={launch('overlay')} disabled={!has} pro={P('overlay')} />
+    </Group>
+    <Group title="Pages">
+      <Item icon="AlignVerticalSpaceAround" label={'Header &\nFooter'} onClick={launch('headerFooter')} disabled={!has} pro={P('headerFooter')} />
+      <Item icon="LayoutGrid" label={'Layout\nN-up'} onClick={launch('pageLayout')} disabled={!has} pro={P('pageLayout')} />
+      <Item icon="BadgeCheck" label="Flatten" onClick={flattenActive} disabled={!has} />
+    </Group>
+    <Group title="Document">
+      <Item icon="Info" label="Metadata" onClick={launch('metadata')} disabled={!has} />
+      <Item icon="ListTree" label="Bookmarks" onClick={launch('bookmarks')} disabled={!has} />
+      <Item icon="ClipboardCheck" label={'Fill\nForm'} onClick={launch('formFill')} disabled={!has} />
+    </Group>
+    <Group title="Optimize">
+      <Item icon="FileDown" label="Compress" onClick={launch('compress')} disabled={!has} pro />
+      <Item icon="Zap" label={'Web\nOptimize'} onClick={launch('webOptimize')} disabled={!has} pro />
+      <Item icon="Wrench" label={'Repair\nPDF'} onClick={launch('repair')} pro />
+    </Group>
+    <Group title="Utilities">
+      <Item icon="ImageDown" label={'Convert\nImages'} onClick={launch('imageConvert')} />
+      <Item icon="QrCode" label={'QR\nCode'} onClick={launch('qr')} />
+      <Item icon="KeyRound" label="Password" onClick={launch('passwordGen')} />
+    </Group>
+    <Group title="Analyze">
+      <Item icon="ScanText" label="OCR" onClick={launch('ocr')} disabled={!has} pro />
+      <Item icon="ImagePlus" label={'Extract\nImages'} onClick={launch('extractImages')} disabled={!has} />
+      <Item icon="ClipboardList" label={'Annot.\nSummary'} onClick={launch('annotSummary')} disabled={!has} />
+      <Item icon="FileType" label={'Export\nto Word'} onClick={launch('wordExport')} disabled={!has} pro />
+    </Group>
+    <Group title="Compare">
+      <Item icon="Columns2" label={'Compare\nPDFs'} onClick={launch('compare')} disabled={!has} pro />
+    </Group>
+    <Group title="Batch">
+      <Item icon="Cog" label={'Batch\nProcess'} onClick={launch('batch')} pro />
+    </Group>
+  </>;
+}
+
+function ProtectTab() {
+  const s = useStore();
+  const tab = useActive();
+  const has = !!tab?.pdf;
+  const marks = tab?.annots?.filter((a) => a.type === 'redact').length || 0;
+  return <>
+    <Group title="Security">
+      <Item icon="PenLine" label="Sign" onClick={launch('signature')} disabled={!has} />
+      <Item icon="LockKeyhole" label="Encrypt" onClick={launch('encrypt')} disabled={!has} pro title="Password-protect & encrypt (AES-256)" />
+      <Item icon="LockKeyholeOpen" label="Unlock" onClick={launch('unlock')} disabled={!has} title="Remove password protection" />
+    </Group>
+    <Group title="Redact">
+      <Item icon="EyeOff" label={'Mark for\nRedaction'} active={s.ui.tool === 'redact'} onClick={() => s.setTool('redact')} disabled={!has} title="Drag over the content you want removed" badge={marks || undefined} />
+      <Item icon="ShieldCheck" label={'Apply\nRedactions'} onClick={() => { if (!marks) return s.toast('Nothing marked for redaction yet', { error: true }); s.openSheet('applyRedactions'); }} disabled={!has} title="Permanently remove the marked content" />
+    </Group>
+    <Group title="Metadata">
+      <Item icon="Eraser" label={'Strip\nMetadata'} onClick={() => pageOp('Remove metadata', (b) => ops.stripMetadata(b))} disabled={!has} title="Remove title, author, keywords and XMP" />
+      <Item icon="BadgeCheck" label="Flatten" onClick={flattenActive} disabled={!has} />
+    </Group>
+  </>;
+}
+
+function AITab() {
+  const s = useStore();
+  const tab = useActive();
+  const has = !!tab?.pdf;
+  const ai = s.settings.ai;
+  const [ready, setReady] = React.useState(null);
+  React.useEffect(() => { let c = false; window.pdfEditor.secretHas(`ai:${ai.provider}`).then((h) => !c && setReady(h || ai.provider === 'ollama' || (ai.provider === 'custom' && !ai.customRequiresKey))); return () => { c = true; }; }, [ai.provider, ai.customRequiresKey, s.ui.sheet]);
+  const quick = (prompt) => s.requirePro('aiAssistant', () => s.openSheet('aiAssistant', { prompt }));
+  return <>
+    <Group title="Assistant">
+      <Item icon="Sparkles" label={'Open\nAssistant'} onClick={launch('aiAssistant')} disabled={!has} pro title="Chat about the open document (Ctrl+Alt+A)" />
+      <Item icon="WandSparkles" label={'AI\nTools'} onClick={launch('aiTools')} disabled={!has} pro title="Summarise, translate, extract… (Ctrl+Alt+T)" />
+    </Group>
+    <Group title="Quick Actions">
+      <Column>
+        <Small icon="AlignLeft" label="Summarise page" onClick={() => quick(`Summarise page ${tab?.page} in 3-4 sentences.`)} disabled={!has} />
+        <Small icon="List" label="Key points" onClick={() => quick('List the 5 key points from this page as bullet points.')} disabled={!has} />
+        <Small icon="Globe" label="Translate to English" onClick={() => quick('Translate the text on this page to English.')} disabled={!has} />
+      </Column>
+    </Group>
+    <Group title="Settings">
+      <div className="rb-ai-settings">
+        <div className="rb-ai-row"><span className={`dot ${ready ? 'ok' : 'warn'}`} /><span>{ready == null ? '…' : ready ? `${ai.provider} · ${ai.model}` : 'API key not set'}</span></div>
+        <button className="btn btn-sm" onClick={() => s.openSheet('aiSettings')}><Icon name="Settings2" size={13} /> Configure provider…</button>
+      </div>
+    </Group>
+  </>;
+}

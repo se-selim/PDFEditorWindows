@@ -1,0 +1,171 @@
+const { app, BrowserWindow, ipcMain, protocol, net, session, dialog, nativeTheme } = require('electron');
+const path = require('node:path');
+const fs = require('node:fs');
+const { pathToFileURL } = require('node:url');
+
+const files = require('./ipc/files.cjs');
+const helpers = require('./ipc/helpers.cjs');
+const render = require('./ipc/render.cjs');
+const ai = require('./ipc/ai.cjs');
+const secrets = require('./ipc/secrets.cjs');
+const license = require('./ipc/license.cjs');
+const store = require('./ipc/store.cjs');
+const menu = require('./menu.cjs');
+
+const isDev = !app.isPackaged;
+const isMac = process.platform === 'darwin';
+const smokeMode = process.argv.includes('--smoke');
+let mainWindow = null;
+let pendingPaths = [];
+
+// The renderer is served from a privileged custom scheme in production so that
+// fetch(), Web Workers and WebAssembly (pdf.js, tesseract) behave exactly like
+// on an https origin. file:// would block fetch() of the OCR assets.
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, bypassCSP: false } },
+]);
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', (_e, argv) => {
+    const paths = pdfPathsFromArgv(argv);
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+      if (paths.length) mainWindow.webContents.send('open-paths', paths);
+    }
+  });
+}
+
+function pdfPathsFromArgv(argv) {
+  return argv.slice(1).filter((a) => !a.startsWith('-') && /\.pdf$/i.test(a) && fs.existsSync(a)).map((a) => path.resolve(a));
+}
+
+app.on('open-file', (event, filePath) => {
+  event.preventDefault();
+  if (mainWindow) mainWindow.webContents.send('open-paths', [filePath]);
+  else pendingPaths.push(filePath);
+});
+
+function createWindow() {
+  const win = new BrowserWindow({
+    width: 1480, height: 940, minWidth: 1024, minHeight: 640,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1d21' : '#f3f4f6',
+    title: 'PDF Editor',
+    show: false,
+    frame: false,
+    titleBarStyle: 'hidden',
+    ...(isMac ? { trafficLightPosition: { x: 12, y: 12 } } : {}),
+    icon: path.join(__dirname, '..', 'build', 'icon.png'),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      spellcheck: false,
+      webSecurity: true,
+    },
+  });
+  mainWindow = win;
+
+  if (isDev && !smokeMode && process.env.VITE_DEV_SERVER !== '0' ) win.loadURL('http://127.0.0.1:5173');
+  else win.loadURL('app://bundle/index.html');
+
+  win.once('ready-to-show', () => { win.show(); });
+  const sendState = () => { if (!win.isDestroyed()) win.webContents.send('window:state', { maximized: win.isMaximized(), fullscreen: win.isFullScreen() }); };
+  win.on('maximize', sendState); win.on('unmaximize', sendState); win.on('enter-full-screen', sendState); win.on('leave-full-screen', sendState);
+  win.on('closed', () => { mainWindow = null; });
+
+  if (smokeMode) {
+    win.webContents.on('console-message', (_e, level, message, line, source) => { console.log(`[renderer:${level}] ${message} (${source}:${line})`); });
+    win.webContents.on('did-fail-load', (_e, code, desc, url) => { console.log(`[did-fail-load] ${code} ${desc} ${url}`); });
+    win.webContents.on('render-process-gone', (_e, details) => { console.log('[render-process-gone]', details.reason); });
+    setTimeout(async () => {
+      try {
+        const dir = process.env.PDFEDITOR_SMOKE_DIR || path.join(app.getPath('temp'), 'pdfeditor-smoke');
+        fs.mkdirSync(dir, { recursive: true });
+        const img = await win.webContents.capturePage();
+        fs.writeFileSync(path.join(dir, 'fallback-after-10s.png'), img.toPNG());
+        console.log('[smoke] fallback screenshot written');
+      } catch (e) { console.log('[smoke] fallback screenshot failed', e.message); }
+    }, 10000);
+    setTimeout(() => { console.log("[smoke] hard timeout, quitting"); app.exit(2); }, 240000);
+  }
+  win.webContents.on('did-finish-load', () => {
+    if (smokeMode) console.log('[smoke] did-finish-load', win.webContents.getURL());
+    const paths = [...pendingPaths, ...pdfPathsFromArgv(process.argv)];
+    pendingPaths = [];
+    if (paths.length) win.webContents.send('open-paths', paths);
+    if (smokeMode) win.webContents.send('smoke:run', { outDir: process.env.PDFEDITOR_SMOKE_DIR || path.join(app.getPath('temp'), 'pdfeditor-smoke') });
+  });
+
+  // Camera / clipboard permissions for the scan tool
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => {
+    cb(['media', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen'].includes(permission));
+  });
+  return win;
+}
+
+function registerAppProtocol() {
+  const dist = path.join(__dirname, '..', 'dist');
+  protocol.handle('app', (request) => {
+    const url = new URL(request.url);
+    let rel = decodeURIComponent(url.pathname);
+    if (rel === '/' || rel === '') rel = '/index.html';
+    const target = path.normalize(path.join(dist, rel));
+    if (!target.startsWith(dist)) return new Response('Forbidden', { status: 403 });
+    if (!fs.existsSync(target) || fs.statSync(target).isDirectory()) return new Response('Not found', { status: 404 });
+    return net.fetch(pathToFileURL(target).toString());
+  });
+}
+
+function registerWindowIpc() {
+  ipcMain.handle('window:minimize', () => { mainWindow?.minimize(); });
+  ipcMain.handle('window:maximize', () => { if (!mainWindow) return; mainWindow.isMaximized() ? mainWindow.unmaximize() : mainWindow.maximize(); });
+  ipcMain.handle('window:close', () => { mainWindow?.close(); });
+  ipcMain.handle('window:isMaximized', () => !!mainWindow?.isMaximized());
+  ipcMain.handle('window:fullscreen', () => { if (mainWindow) mainWindow.setFullScreen(!mainWindow.isFullScreen()); });
+  ipcMain.handle('window:dirty', (_e, dirty) => { mainWindow?.setDocumentEdited(!!dirty); });
+  ipcMain.handle('window:title', (_e, t) => { mainWindow?.setTitle(t || 'PDF Editor'); });
+  ipcMain.handle('app:thirdParty', () => {
+    const candidates = [path.join(process.resourcesPath || '', 'THIRD-PARTY-LICENSES.txt'), path.join(__dirname, '..', 'resources', 'THIRD-PARTY-LICENSES.txt')];
+    for (const c of candidates) if (fs.existsSync(c)) return fs.readFileSync(c, 'utf8');
+    return 'Third-party licence notices were not found in this build.';
+  });
+  ipcMain.handle('smoke:report', (_e, report) => {
+    const dir = process.env.PDFEDITOR_SMOKE_DIR || path.join(app.getPath('temp'), 'pdfeditor-smoke');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'report.json'), JSON.stringify(report, null, 2));
+    if (report.screenshot) {
+      mainWindow.webContents.capturePage().then((img) => {
+        fs.writeFileSync(path.join(dir, `${report.screenshot}.png`), img.toPNG());
+        if (report.done) setTimeout(() => app.quit(), 200);
+      });
+    } else if (report.done) setTimeout(() => app.quit(), 200);
+  });
+}
+
+app.whenReady().then(() => {
+  app.setAppUserModelId('com.sksystems.pdfeditor');
+  registerAppProtocol();
+  files.register();
+  helpers.register();
+  render.register();
+  ai.register();
+  secrets.register();
+  license.register();
+  store.register((list) => menu.install({ getWindow: () => mainWindow, recents: list }));
+  registerWindowIpc();
+  menu.install({ getWindow: () => mainWindow, recents: store.recents() });
+  createWindow();
+  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+});
+
+app.on('window-all-closed', () => { if (!isMac || smokeMode) app.quit(); });
+
+process.on('uncaughtException', (err) => {
+  console.error(err);
+  if (app.isReady() && !smokeMode) dialog.showErrorBox('PDF Editor', err.message);
+});

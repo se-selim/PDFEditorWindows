@@ -1,0 +1,116 @@
+{
+  "name": "pdf-editor-windows",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A local-first PDF editor for Windows.",
+  "author": "SK Systems LLC",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "postinstall": "node scripts/copy-assets.mjs",
+    "assets": "node scripts/copy-assets.mjs",
+    "dev": "node scripts/copy-assets.mjs && concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && electron .\"",
+    "build": "node scripts/copy-assets.mjs && vite build",
+    "start": "electron .",
+    "test": "node --test tests/*.test.mjs",
+    "smoke": "npm run build && electron . --smoke",
+    "dist:win": "npm run build && node scripts/check-release.mjs && electron-builder --win",
+    "dist:win:unsigned": "npm run build && electron-builder --win",
+    "dist:win:zip": "npm run build && electron-builder --win zip",
+    "pack:win": "npm run build && electron-builder --win --dir",
+    "dist": "npm run build && electron-builder",
+    "license:genkey": "node scripts/license-tool.mjs genkey",
+    "license:fulfil": "node scripts/license-tool.mjs fulfil",
+    "license:verify": "node scripts/license-tool.mjs verify"
+  },
+  "build": {
+    "appId": "com.sksystems.pdfeditor",
+    "productName": "PDF Editor",
+    "copyright": "Copyright \u00a9 2026 SK Systems LLC",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "resources/THIRD-PARTY-LICENSES.txt",
+      "package.json",
+      "!node_modules/**/*",
+      "!**/*.map"
+    ],
+    "extraResources": [
+      {
+        "from": "helpers",
+        "to": "helpers",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "resources/THIRD-PARTY-LICENSES.txt",
+        "to": "THIRD-PARTY-LICENSES.txt"
+      }
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "PDF-Editor-Setup-${version}.${ext}",
+      "fileAssociations": [
+        {
+          "ext": "pdf",
+          "name": "PDF Document",
+          "description": "PDF Document",
+          "role": "Editor"
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "PDF Editor",
+      "license": "build/LICENSE.txt"
+    },
+    "mac": {
+      "target": [
+        "dir"
+      ],
+      "icon": "build/icon.png"
+    }
+  },
+  "devDependencies": {
+    "@pdf-lib/fontkit": "^1.1.1",
+    "@vitejs/plugin-react": "^5.0.4",
+    "concurrently": "^9.2.1",
+    "diff": "^9.0.0",
+    "docx": "^9.7.1",
+    "electron": "^38.1.0",
+    "electron-builder": "^26.0.12",
+    "heic-convert": "^2.1.0",
+    "jszip": "^3.10.2",
+    "lucide-react": "^1.47.0",
+    "marked": "^18.0.13",
+    "pako": "^3.0.2",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^5.4.54",
+    "qrcode": "^1.5.4",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
+    "tesseract.js": "^7.0.0",
+    "utif": "^3.1.0",
+    "vite": "^7.1.7",
+    "wait-on": "^8.0.4",
+    "zustand": "^5.0.15"
+  },
+  "dependencies": {}
+}

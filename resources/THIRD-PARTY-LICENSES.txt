@@ -1,0 +1,35 @@
+PDFEditorApp — Third-Party Software Notices
+============================================
+
+This application bundles and/or invokes the following open-source software.
+Each is used unmodified and distributed under its own license.
+
+--------------------------------------------------------------------------
+1. qpdf
+--------------------------------------------------------------------------
+Used for: PDF linearization (Web-Optimize) and structural repair.
+License:  Apache License 2.0
+Source:   https://github.com/qpdf/qpdf
+The Apache-2.0 license permits redistribution in proprietary applications,
+provided this notice is retained.
+
+--------------------------------------------------------------------------
+2. LibreOffice
+--------------------------------------------------------------------------
+Used for: Document conversion (Office <-> PDF, ODF, RTF, EPUB, PDF/A).
+License:  Mozilla Public License 2.0 (MPL-2.0) and
+          GNU Lesser General Public License 3.0 (LGPL-3.0).
+Source:   https://www.libreoffice.org/about-us/source-code/
+LibreOffice is bundled UNMODIFIED and invoked as a separate process
+(`soffice --headless`). Under MPL-2.0/LGPL-3.0 this constitutes mere
+aggregation; the application itself is not a derivative work. The complete
+corresponding source code for the bundled version is available at the URL
+above. To replace the bundled LibreOffice with your own build, substitute
+the copy in PDFEditorApp.app/Contents/Helpers/LibreOffice.app.
+
+--------------------------------------------------------------------------
+Apple frameworks (PDFKit, Vision, CoreImage, WebKit, AVFoundation) are used
+under the Apple SDK license and are not redistributed.
+
+NOTE: Ghostscript and MuPDF are deliberately NOT used, as their AGPL license
+would impose copyleft obligations incompatible with this distribution model.

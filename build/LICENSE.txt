@@ -1,0 +1,12 @@
+PDF Editor — End User Licence
+
+Copyright (c) 2026 SK Systems LLC. All rights reserved.
+
+This software is proprietary. Reading, annotating and page management are free
+of charge. Professional tools are unlocked with a one-time licence key.
+
+Bundled third-party components (qpdf, LibreOffice, tesseract.js, pdf.js,
+pdf-lib and others) are distributed under their own licences; see
+THIRD-PARTY-LICENSES.txt installed alongside the application.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.

@@ -1,0 +1,9 @@
+node_modules/
+dist/
+release/
+helpers/
+public/pdfjs/
+public/tess/
+.DS_Store
+*.log
+.vite/
