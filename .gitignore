@@ -7,3 +7,4 @@ public/tess/
 .DS_Store
 *.log
 .vite/
+electron/vendor/

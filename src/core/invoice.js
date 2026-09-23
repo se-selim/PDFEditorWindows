@@ -2,7 +2,32 @@
 // BASIC-profile CII XML embedded as an associated file with XMP metadata.
 import { escapeHtml } from './util.js';
 import { load, save } from './pdfOps.js';
-import { AFRelationship, PDFName, PDFHexString } from 'pdf-lib';
+import { AFRelationship } from 'pdf-lib';
+import { buildXmp, setXmp, addOutputIntent, ensureFileId } from './pdfa.js';
+
+/** Factur-X XMP properties, and the PDF/A extension schema that declares them. */
+const FX_PROPS = [
+  ['DocumentFileName', 'name of the embedded XML invoice file'],
+  ['DocumentType', 'INVOICE'],
+  ['Version', 'the actual version of the Factur-X XML schema'],
+  ['ConformanceLevel', 'the conformance level of the embedded Factur-X data'],
+];
+const FACTURX_XMP = `  <rdf:Description rdf:about="" xmlns:fx="urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#">
+   <fx:DocumentType>INVOICE</fx:DocumentType>
+   <fx:DocumentFileName>factur-x.xml</fx:DocumentFileName>
+   <fx:Version>1.0</fx:Version>
+   <fx:ConformanceLevel>BASIC</fx:ConformanceLevel>
+  </rdf:Description>
+  <rdf:Description rdf:about="" xmlns:pdfaExtension="http://www.aiim.org/pdfa/ns/extension/" xmlns:pdfaSchema="http://www.aiim.org/pdfa/ns/schema#" xmlns:pdfaProperty="http://www.aiim.org/pdfa/ns/property#">
+   <pdfaExtension:schemas><rdf:Bag><rdf:li rdf:parseType="Resource">
+    <pdfaSchema:schema>Factur-X PDFA Extension Schema</pdfaSchema:schema>
+    <pdfaSchema:namespaceURI>urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#</pdfaSchema:namespaceURI>
+    <pdfaSchema:prefix>fx</pdfaSchema:prefix>
+    <pdfaSchema:property><rdf:Seq>
+${FX_PROPS.map(([name, desc]) => `     <rdf:li rdf:parseType="Resource"><pdfaProperty:name>${name}</pdfaProperty:name><pdfaProperty:valueType>Text</pdfaProperty:valueType><pdfaProperty:category>external</pdfaProperty:category><pdfaProperty:description>${desc}</pdfaProperty:description></rdf:li>`).join('\n')}
+    </rdf:Seq></pdfaSchema:property>
+   </rdf:li></rdf:Bag></pdfaExtension:schemas>
+  </rdf:Description>`;
 
 /** Parse a yyyy-mm-dd value as a LOCAL date. `new Date('2026-03-01')` is parsed as
  *  UTC midnight, which is the previous day in every negative-offset timezone — and an
@@ -110,17 +135,24 @@ export async function embedFacturX(pdfBytes, xml, inv) {
   const doc = await load(pdfBytes);
   const xmlBytes = new TextEncoder().encode(xml);
   await doc.attach(xmlBytes, 'factur-x.xml', { mimeType: 'text/xml', description: 'Factur-X invoice (ZUGFeRD)', creationDate: new Date(), modificationDate: new Date(), afRelationship: AFRelationship.Alternative });
-  doc.setTitle(`Invoice ${inv.number}`);
-  doc.setSubject('Factur-X / ZUGFeRD electronic invoice');
-  doc.setProducer('PDF Editor');
-  const xmp = `<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>
-<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-<rdf:Description rdf:about="" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/"><pdfaid:part>3</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance></rdf:Description>
-<rdf:Description rdf:about="" xmlns:fx="urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#"><fx:DocumentType>INVOICE</fx:DocumentType><fx:DocumentFileName>factur-x.xml</fx:DocumentFileName><fx:Version>1.0</fx:Version><fx:ConformanceLevel>BASIC</fx:ConformanceLevel></rdf:Description>
-<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title><rdf:Alt><rdf:li xml:lang="x-default">Invoice ${String(inv.number).replace(/[<&]/g, '')}</rdf:li></rdf:Alt></dc:title></rdf:Description>
-</rdf:RDF></x:xmpmeta>
-<?xpacket end="w"?>`;
-  const stream = doc.context.stream(xmp, { Type: 'Metadata', Subtype: 'XML' });
-  doc.catalog.set(PDFName.of('Metadata'), doc.context.register(stream));
+  // PDF/A-3b needs Info and XMP to agree, an output intent and a file ID; the
+  // fx: properties Factur-X adds must also be declared in an extension schema,
+  // or validators reject them as unknown XMP.
+  const now = new Date(Math.floor(Date.now() / 1000) * 1000);
+  const title = `Invoice ${inv.number}`;
+  const subject = 'Factur-X / ZUGFeRD electronic invoice';
+  const producer = 'PDF Editor';
+  doc.setTitle(title);
+  doc.setSubject(subject);
+  doc.setProducer(producer);
+  doc.setCreationDate(now);
+  doc.setModificationDate(now);
+  const creator = doc.getCreator() || '';
+  setXmp(doc, buildXmp({
+    part: 3, conformance: 'B', title, subject, producer, creator, created: now, modified: now,
+    extra: FACTURX_XMP,
+  }));
+  addOutputIntent(doc);
+  ensureFileId(doc);
   return save(doc, { useObjectStreams: false });
 }

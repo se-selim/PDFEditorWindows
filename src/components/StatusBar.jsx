@@ -3,7 +3,8 @@ import { useStore, useActive } from '../state/store.js';
 import { Icon } from './ui.jsx';
 import { formatBytes } from '../core/util.js';
 
-const TOOL_LABELS = { hand: 'Hand', select: 'Select text', highlight: 'Highlight', underline: 'Underline', strikethrough: 'Strikeout', text: 'Text box', note: 'Sticky note', ink: 'Draw', rect: 'Rectangle', circle: 'Circle', line: 'Line', arrow: 'Arrow', snapshot: 'Snapshot', redact: 'Mark for redaction', place: 'Place' };
+const TOOL_LABELS = { hand: 'Hand', select: 'Select text', highlight: 'Highlight', underline: 'Underline', strikethrough: 'Strikeout', text: 'Text box', note: 'Sticky note', ink: 'Draw', rect: 'Rectangle', circle: 'Circle', line: 'Line', arrow: 'Arrow', snapshot: 'Snapshot', redact: 'Mark for redaction', place: 'Place', field: 'Form field',
+  measureDistance: 'Measure distance', measurePerimeter: 'Measure perimeter', measureArea: 'Measure area', measureCalibrate: 'Calibrate scale', editText: 'Edit text' };
 
 export default function StatusBar() {
   const tab = useActive();

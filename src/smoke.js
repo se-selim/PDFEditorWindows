@@ -17,7 +17,7 @@ export async function runSmoke({ outDir }) {
     try { const r = await fn(); report.steps.push({ name, ok: true, info: r ?? null }); }
     catch (e) { report.errors.push({ name, error: e.message, stack: e.stack }); report.steps.push({ name, ok: false, error: e.message }); }
   };
-  const samples = (window.__SMOKE_FILES__ || (await api.listDir(outDir).catch(() => [])).filter((f) => /\.pdf$/i.test(f.name) && !/^(annotated|flattened|encrypted|invoice)\.pdf$/i.test(f.name)).map((f) => f.path).sort());
+  const samples = (window.__SMOKE_FILES__ || (await api.listDir(outDir).catch(() => [])).filter((f) => /\.pdf$/i.test(f.name) && !/^(annotated|flattened|encrypted|invoice|pdfa-from-app)\.pdf$/i.test(f.name) && !/^signed/i.test(f.name)).map((f) => f.path).sort());
   await sleep(600);
   await api.smokeReport({ screenshot: '01-welcome', steps: report.steps });
   await sleep(400);
@@ -74,6 +74,50 @@ export async function runSmoke({ outDir }) {
     await api.smokeReport({ screenshot: '10-search', steps: report.steps });
     await sleep(300);
     await step('close-annotated', async () => { const st = useStore.getState(); await st.closeTab(st.activeId, { force: true }); });
+    // Edit Text through the real overlay: click a line, retype, Enter — then
+    // confirm with pdf.js (independent of the editor's own text reader).
+    const pageText = async () => {
+      const page = await useStore.getState().active().pdf.getPage(1);
+      return (await page.getTextContent()).items.map((i) => i.str).join(' ').replace(/\s+/g, ' ');
+    };
+    const waitFor = async (fn, ms = 6000) => { const end = Date.now() + ms; let v; while (!(v = fn()) && Date.now() < end) await sleep(100); return v; };
+    const editLine = async (nth, makeText) => {
+      const st = useStore.getState();
+      if (st.ui.tool !== 'editText') st.setTool('editText');
+      const lines = await waitFor(() => { const l = document.querySelectorAll('.page-wrap[data-page="1"] .textedit-line:not(.locked)'); return l.length ? l : null; });
+      if (!lines) throw new Error('no editable line boxes appeared');
+      const locked = document.querySelectorAll('.page-wrap[data-page="1"] .textedit-line.locked').length;
+      const target = lines[Math.min(nth, lines.length - 1)];
+      target.scrollIntoView({ block: 'center' });
+      target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+      const input = await waitFor(() => document.querySelector('.textedit-input'));
+      if (!input) throw new Error('clicking a line did not open the editor');
+      const before = input.value;
+      const after = makeText(before);
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, after);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      const version = st.active().docVersion;
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      const changed = await waitFor(() => useStore.getState().active().docVersion > version, 10000);
+      if (!changed) throw new Error(`edit was not applied (${document.querySelector('.toast')?.textContent || 'no message'})`);
+      const text = await pageText();
+      if (!text.includes(after.trim())) throw new Error(`pdf.js does not see the new text "${after}"`);
+      return { editable: lines.length, locked, before, after };
+    };
+    await step('edit-text-same-font', async () => editLine(0, (t) => (t.length > 3 ? t.slice(0, -1) : `${t}${t}`)));
+    await sleep(900);
+    await api.smokeReport({ screenshot: '07b-edit-text', steps: report.steps });
+    await step('edit-text-substitute', async () => editLine(2, () => 'Edited by the smoke test 2026'));
+    await sleep(900);
+    await api.smokeReport({ screenshot: '07c-edit-text-2', steps: report.steps });
+    await step('edit-text-undo', async () => {
+      const st = useStore.getState();
+      await st.undo(); await st.undo();
+      st.setTool('hand');
+      const text = await pageText();
+      if (text.includes('Edited by the smoke test 2026')) throw new Error('undo did not restore the text');
+      return st.active().undo.length;
+    });
     await step('page-ops', async () => {
       const t = useStore.getState().active(); const b = t.bytes;
       const out = {};
@@ -206,11 +250,242 @@ export async function runSmoke({ outDir }) {
       const gone = await api.secretHas('ai:__smoke__');
       return { encrypted, roundTrip: got === 'sk-test-12345', cleared: !gone };
     });
+    // A signed file dropped into the smoke folder is verified through the real IPC and sheet
+    const signedFile = (await api.listDir(outDir).catch(() => [])).find((f) => /^signed.*\.pdf$/i.test(f.name));
+    if (signedFile) {
+      await step('verify-signature-ui', async () => {
+        const t = await useStore.getState().openPath(signedFile.path);
+        const [sig] = await api.signVerify(t.bytes);
+        if (!sig) throw new Error('no signature found');
+        if (!sig.trust) throw new Error('verification returned no trust assessment');
+        useStore.getState().openSheet('digitalSign', { mode: 'verify' });
+        const end = Date.now() + 8000;
+        while (!document.querySelector('.sig-card') && Date.now() < end) await sleep(100);
+        if (!document.querySelector('.sig-card')) throw new Error('signature card did not render');
+        await sleep(300);
+        await api.smokeReport({ screenshot: '11c-verify-signature', steps: report.steps });
+        await sleep(300);
+        useStore.getState().closeSheet();
+        await useStore.getState().closeTab(useStore.getState().activeId, { force: true });
+        return { valid: sig.signatureValid, unmodified: sig.documentUnmodified, trust: sig.trust.status, reason: sig.trust.reason };
+      });
+    }
+    await step('pdfa-embeds-fonts', async () => {
+      // the sample uses non-embedded Helvetica; the app must fetch and embed its replacement
+      const { convertToPdfA } = await import('./core/pdfa.js');
+      const res = await convertToPdfA(useStore.getState().active().bytes, { part: 2, title: 'Smoke' });
+      const embedded = res.changes.find((c) => /Embedded/.test(c));
+      if (!embedded) throw new Error(`fonts were not embedded; blockers: ${JSON.stringify(res.blockers.map((b) => b.title || b.id))}`);
+      if (res.blockers.length) throw new Error(`still blocked: ${JSON.stringify(res.blockers.map((b) => b.title || b.id))}`);
+      await api.writeFile(await api.pathJoin(outDir, 'pdfa-from-app.pdf'), res.bytes);
+      return { embedded, bytes: res.bytes.length };
+    });
+    await step('compare-visual', async () => {
+      const { PDFDocument, rgb } = await import('pdf-lib');
+      const st = useStore.getState();
+      const left = st.active();
+      // the same document with a red box drawn on page 2 — no text changes at all
+      const doc = await PDFDocument.load(left.bytes);
+      doc.getPages()[1].drawRectangle({ x: 300, y: 300, width: 120, height: 60, color: rgb(0.9, 0.1, 0.1) });
+      await st.openBytes(await doc.save(), { name: 'changed-copy.pdf' });
+      st.setActive?.(left.id);
+      useStore.setState((s) => ({ activeId: left.id, ui: { ...s.ui, compareMode: true } }));
+      const waitFor = async (fn, ms = 15000) => { const end = Date.now() + ms; let v; while (!(v = fn()) && Date.now() < end) await sleep(150); return v; };
+      const btn = await waitFor(() => [...document.querySelectorAll('.cmp-bar button')].find((b) => b.textContent.includes('Visual diff') && !b.disabled));
+      if (!btn) throw new Error('Visual diff button not available');
+      btn.click();
+      const done = await waitFor(() => /look different|looks the same/.test(document.querySelector('.cmp-visual')?.textContent || '') && document.querySelector('.cmp-visual'));
+      if (!done) throw new Error('visual scan did not finish');
+      const chips = [...document.querySelectorAll('.cmp-vchip')].map((c) => c.textContent);
+      if (chips.join() !== 'p2') throw new Error(`expected only p2 to differ, got ${chips.join() || 'none'}`);
+      document.querySelector('.cmp-vchip').click();
+      const box = await waitFor(() => document.querySelector('.cmp-page[data-page="2"] .cmp-vbox'));
+      if (!box) throw new Error('no change outlined on page 2');
+      await sleep(500);
+      await api.smokeReport({ screenshot: '11d-compare-visual', steps: report.steps });
+      await sleep(300);
+      const boxes = document.querySelectorAll('.cmp-page[data-page="2"] .cmp-vbox').length;
+      useStore.getState().setUi({ compareMode: false });
+      const other = useStore.getState().tabs.find((t) => t.name === 'changed-copy.pdf');
+      if (other) await useStore.getState().closeTab(other.id, { force: true });
+      useStore.setState({ activeId: left.id });
+      return { pagesDiffering: chips, boxesOnPage2: boxes };
+    });
+    // ── AI features, against scripted replies (no API calls, no key needed) ──
+    {
+      const aiCalls = [];
+      let nextReply = () => '[]';
+      window.__SMOKE_AI__ = async (req) => { aiCalls.push(req); return nextReply(req); };
+      const savedAi = useStore.getState().settings.ai;
+      useStore.setState((s) => ({ settings: { ...s.settings, ai: { ...s.settings.ai, provider: 'ollama', model: 'smoke' } } }));
+      const waitFor = async (fn, ms = 10000) => { const end = Date.now() + ms; let v; while (!(v = fn()) && Date.now() < end) await sleep(120); return v; };
+      const clickText = (sel, text) => { const el = [...document.querySelectorAll(sel)].find((b) => b.textContent.includes(text)); if (!el) throw new Error(`no "${text}" button`); el.click(); return el; };
+      const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
+
+      await step('ai-find-personal-data', async () => {
+        const d = await PDFDocument.create();
+        const font = await d.embedFont(StandardFonts.Helvetica);
+        const pg = d.addPage([612, 792]);
+        pg.drawText('Patient: Jane Q. Doe', { x: 72, y: 700, size: 14, font });
+        pg.drawText('Phone: (555) 010-7788   Ref 4471', { x: 72, y: 670, size: 14, font });
+        pg.drawText('Reviewed by Jane Q. Doe on 04/12/2026', { x: 72, y: 640, size: 14, font });
+        await useStore.getState().openBytes(await d.save(), { name: 'patient.pdf' });
+        nextReply = () => JSON.stringify([
+          { page: 1, type: 'name', text: 'Jane Q. Doe' },
+          { page: 1, type: 'phone', text: '(555) 010-7788' },
+          { page: 1, type: 'name', text: 'John Smith' },          // hallucinated: must be discarded
+        ]);
+        useStore.getState().openSheet('searchRedact');
+        (await waitFor(() => [...document.querySelectorAll('.sheet-tabs button')].find((b) => b.textContent.includes('Personal data')))).click();
+        const findBtn = await waitFor(() => [...document.querySelectorAll('.modal button')].find((b) => b.textContent.includes('Find with AI') && !b.disabled));
+        if (!findBtn) throw new Error('Find with AI is not available');
+        findBtn.click();
+        const rows = await waitFor(() => { const r = document.querySelectorAll('.match-list .form-row'); return r.length ? r : null; });
+        if (!rows) throw new Error('no matches listed');
+        const texts = [...rows].map((r) => r.querySelector('.match-text').textContent);
+        const note = [...document.querySelectorAll('.callout')].map((c) => c.textContent).join(' ');
+        await sleep(300);
+        await api.smokeReport({ screenshot: '12a-ai-personal-data', steps: report.steps });
+        await sleep(300);
+        if (texts.filter((t) => t === 'Jane Q. Doe').length !== 2) throw new Error(`expected both mentions of the name, got ${texts.join(' | ')}`);
+        if (!texts.includes('(555) 010-7788')) throw new Error('phone number not matched');
+        if (texts.some((t) => /John Smith/.test(t))) throw new Error('a hallucinated name was matched');
+        if (!/discarded/.test(note)) throw new Error('the discarded suggestion was not reported');
+        const sent = aiCalls.at(-1).messages[0].content;
+        if (!sent.includes('Patient: Jane Q. Doe')) throw new Error('page text was not sent');
+        useStore.getState().closeSheet();
+        return { matches: texts };
+      });
+
+      await step('ai-tables-to-excel', async () => {
+        nextReply = () => '# Line items\nItem,Qty,Price\nWidget,2,9.50\n"Bolt, M6",10,0.20\n\n# Totals\nLabel,Amount\nTotal,21.00';
+        useStore.getState().openSheet('aiTools');
+        await waitFor(() => document.querySelector('.ai-task'));
+        clickText('.ai-task', 'Extract tables');
+        await sleep(150);
+        clickText('.modal button', 'Run Extract tables');
+        const ok = await waitFor(() => [...document.querySelectorAll('.modal button')].find((b) => b.textContent.includes('Save as Excel')));
+        if (!ok) throw new Error('Save as Excel did not appear');
+        const info = [...document.querySelectorAll('.callout-success')].map((c) => c.textContent).join(' ');
+        await sleep(300);
+        await api.smokeReport({ screenshot: '12b-ai-tables', steps: report.steps });
+        await sleep(300);
+        useStore.getState().closeSheet();
+        if (!/2 tables/.test(info)) throw new Error(`unexpected result: ${info}`);
+        return { info };
+      });
+
+      await step('ai-alt-text', async () => {
+        const { autoTag } = await import('./core/accessibility.js');
+        const d = await PDFDocument.create();
+        const pg = d.addPage([612, 792]);
+        const font = await d.embedFont(StandardFonts.Helvetica);
+        pg.drawText('Figure 1: Quarterly revenue', { x: 72, y: 720, size: 12, font });
+        // a small generated chart image, so the crop has real pixels
+        const c = document.createElement('canvas'); c.width = 200; c.height = 120;
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 200, 120);
+        [30, 55, 80, 110].forEach((h, i) => { g.fillStyle = '#2563eb'; g.fillRect(20 + i * 45, 120 - h, 30, h); });
+        const png = await d.embedPng(Uint8Array.from(atob(c.toDataURL('image/png').split(',')[1]), (ch) => ch.charCodeAt(0)));
+        pg.drawImage(png, { x: 72, y: 500, width: 200, height: 120 });
+        pg.drawRectangle({ x: 400, y: 500, width: 10, height: 10, color: rgb(0, 0, 0) });
+        const tagged = await autoTag(await d.save());
+        await useStore.getState().openBytes(tagged.bytes, { name: 'figure.pdf' });
+        nextReply = (req) => {
+          const img = req.messages[0].content.find((p) => p.type === 'image');
+          if (!img || img.data.length < 200) return 'NO IMAGE';
+          return 'Alt text: "Image of a bar chart showing quarterly revenue rising in each of four quarters."';
+        };
+        useStore.getState().openSheet('accessibility');
+        const btn = await waitFor(() => [...document.querySelectorAll('.a11y-alt button')].find((b) => b.textContent.trim() === 'Suggest' && !b.disabled));
+        if (!btn) throw new Error('no Suggest button for the figure');
+        btn.click();
+        let toastText = '';
+        const area = await waitFor(() => {
+          const t = document.querySelector('.a11y-alt textarea');
+          toastText = toastText || document.querySelector('.toast')?.textContent || '';
+          return (t && t.value) || toastText ? t : null;
+        });
+        if (area && !area.value) throw new Error(`suggestion failed: ${toastText} (AI calls: ${aiCalls.length})`);
+        await sleep(300);
+        await api.smokeReport({ screenshot: '12c-ai-alt-text', steps: report.steps });
+        await sleep(300);
+        useStore.getState().closeSheet();
+        if (!area) throw new Error(`the suggestion did not fill the field (${toastText || 'no message'})`);
+        const call = aiCalls.at(-1);
+        const img = call.messages[0].content.find((p) => p.type === 'image');
+        if (!area) throw new Error('the suggestion did not fill the field');
+        if (area.value !== 'A bar chart showing quarterly revenue rising in each of four quarters.') throw new Error(`unexpected alt text: ${area.value}`);
+        if (!/Quarterly revenue/.test(call.messages[0].content.find((p) => p.type === 'text').text)) throw new Error('page context was not sent');
+        return { alt: area.value, imageBase64Length: img.data.length };
+      });
+
+      await step('ai-compare-summary', async () => {
+        const st = useStore.getState();
+        const left = st.tabs.find((t) => t.name === 'patient.pdf');
+        const d = await PDFDocument.load(left.bytes);
+        d.getPages()[0].drawText('Balance due: $750', { x: 72, y: 600, size: 14, font: await d.embedFont(StandardFonts.Helvetica) });
+        await st.openBytes(await d.save(), { name: 'patient-v2.pdf' });
+        useStore.setState((s) => ({ activeId: left.id, ui: { ...s.ui, compareMode: true } }));
+        const other = await waitFor(() => useStore.getState().tabs.find((t) => t.name === 'patient-v2.pdf'));
+        const select = await waitFor(() => document.querySelector('.cmp-bar select'));
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, other.id);
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        await sleep(400);
+        clickText('.cmp-bar button', 'Change report');
+        const sumBtn = await waitFor(() => [...document.querySelectorAll('.cmp-report button')].find((b) => b.textContent.includes('Summarise')));
+        if (!sumBtn) throw new Error('no Summarise changes button');
+        nextReply = (req) => (req.messages[0].content.includes('Balance due: $750') ? 'The revision adds a balance.\n\n- **Balance due: $750** added on page 1.\n\nNo cosmetic-only changes.' : 'MISSING DIFF');
+        sumBtn.click();
+        const panel = await waitFor(() => { const p = document.querySelector('.cmp-summary'); return p && /Balance due/.test(p.textContent) ? p : null; });
+        await sleep(300);
+        await api.smokeReport({ screenshot: '12d-ai-compare-summary', steps: report.steps });
+        await sleep(300);
+        useStore.getState().setUi({ compareMode: false });
+        if (!panel) throw new Error(`summary not shown: ${document.querySelector('.cmp-summary')?.textContent || 'nothing'}`);
+        return { summary: panel.textContent.slice(0, 80) };
+      });
+
+      for (const name of ['patient.pdf', 'patient-v2.pdf', 'figure.pdf']) {
+        const t = useStore.getState().tabs.find((x) => x.name === name);
+        if (t) await useStore.getState().closeTab(t.id, { force: true });
+      }
+      delete window.__SMOKE_AI__;
+      useStore.setState((s) => ({ settings: { ...s.settings, ai: savedAi } }));
+    }
+
+    await step('form-appearance-ui', async () => {
+      const { createFormFields, listFieldsDetailed } = await import('./core/formOps.js');
+      const st = useStore.getState();
+      const t0 = st.active();
+      await st.replaceBytes(t0.id, async (b) => (await createFormFields(b, [{ fieldType: 'text', name: 'SmokeStyled', page: 1, rect: [72, 300, 272, 324], borderColor: '#ff0000' }])).bytes, { label: 'smoke field' });
+      st.openSheet('formDesigner');
+      const waitFor = async (fn, ms = 6000) => { const end = Date.now() + ms; let v; while (!(v = fn()) && Date.now() < end) await sleep(100); return v; };
+      const row = await waitFor(() => [...document.querySelectorAll('.form-row')].find((r) => r.textContent.includes('SmokeStyled')));
+      if (!row) throw new Error('field row not listed');
+      row.click();
+      const look = await waitFor(() => document.querySelector('.form-look'));
+      if (!look) throw new Error('appearance controls did not appear');
+      const colour = [...look.querySelectorAll('input[type=color]')].find((i) => i.getAttribute('aria-label') === 'Text colour');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(colour, '#0000ff');
+      colour.dispatchEvent(new Event('input', { bubbles: true }));
+      await sleep(150);
+      await api.smokeReport({ screenshot: '11b-form-appearance', steps: report.steps });
+      await sleep(300);
+      const version = useStore.getState().active().docVersion;
+      [...document.querySelectorAll('.form-props button')].find((b) => b.textContent.includes('Apply changes')).click();
+      const done = await waitFor(() => useStore.getState().active().docVersion > version, 10000);
+      if (!done) throw new Error('changes were not applied');
+      const f = (await listFieldsDetailed(useStore.getState().active().bytes)).find((x) => x.name === 'SmokeStyled');
+      if (f.appearance.textColor !== '#0000ff') throw new Error(`text colour is ${f.appearance.textColor}`);
+      if (f.appearance.borderColor !== '#ff0000') throw new Error('untouched border colour changed');
+      await useStore.getState().undo(); await useStore.getState().undo();
+      return f.appearance;
+    });
     await step('every-sheet-renders', async () => {
       const { default: SheetHostMod } = { default: null };
       const ids = ['merge', 'split', 'compress', 'crop', 'pageLayout', 'overlay', 'convert', 'imagesToPdf', 'webpage', 'markdown',
         'exportImages', 'wordExport', 'imageConvert', 'extractImages', 'signature', 'stamp', 'insertImage', 'headerFooter',
-        'metadata', 'bookmarks', 'formFill', 'flatten', 'annotSummary', 'encrypt', 'unlock', 'webOptimize', 'repair', 'ocr',
+        'metadata', 'bookmarks', 'bates', 'formFill', 'formDesigner', 'flatten', 'annotSummary', 'accessibility', 'encrypt', 'unlock', 'digitalSign', 'searchRedact', 'measureScale', 'preflight', 'pdfa', 'pageLabels', 'spaceAudit', 'portfolio', 'webOptimize', 'repair', 'ocr',
         'qr', 'passwordGen', 'blankPage', 'invoice', 'aiAssistant', 'aiTools', 'aiSettings', 'batch', 'properties',
         'license', 'paywall', 'preferences', 'shortcuts', 'about', 'thirdParty', 'gotoPage'];
       const st = useStore.getState();
@@ -252,6 +527,19 @@ export async function runSmoke({ outDir }) {
     await sleep(500);
     await api.smokeReport({ screenshot: '03-comment-ribbon', steps: report.steps });
     await sleep(300);
+    for (const t of ['home', 'comment', 'view', 'document', 'convert', 'tools', 'form', 'protect', 'ai']) {
+      await step(`ribbon-${t}`, async () => {
+        useStore.getState().setUi({ ribbonTab: t });
+        await sleep(400);
+        // a group whose title is pushed below the ribbon has too much stacked in it
+        const box = document.querySelector('.rb-content').getBoundingClientRect();
+        const hidden = [...document.querySelectorAll('.rb-content .rb-title')].filter((el) => el.getBoundingClientRect().bottom > box.bottom + 1).map((el) => el.textContent);
+        if (hidden.length) throw new Error(`group titles pushed out of view: ${hidden.join(', ')}`);
+        return { groups: document.querySelectorAll('.rb-content .rb-group').length };
+      });
+      await api.smokeReport({ screenshot: `03-${t}-ribbon`, steps: report.steps });
+      await sleep(300);
+    }
     await step('sheet-compress', async () => { useStore.getState().openSheet('compress'); });
     await sleep(700);
     await api.smokeReport({ screenshot: '04-compress-sheet', steps: report.steps });

@@ -25,7 +25,7 @@ export const useStore = create((set, get) => ({
   ui: {
     ribbonTab: 'home', sidebarVisible: true, sidebarTab: 'thumbnails', nightMode: false, readingMode: false, compareMode: false,
     tool: 'hand', sheet: null, toast: null, allTools: false, busy: null, windowMax: false, fullscreen: false, selectedAnnotId: null, selectedText: '',
-    scrollToPage: 0, dragOver: false,
+    scrollToPage: 0, dragOver: false, fieldType: 'text',
   },
   style: { color: '#ffd400', opacity: 1, width: 3, fontSize: 14, textColor: '#111111', shapeColor: '#e11d48', inkColor: '#2563eb' },
   settings: loadSettings(),
@@ -38,6 +38,9 @@ export const useStore = create((set, get) => ({
   // ── ui ───────────────────────────────────────────────────────────────────
   setUi(patch) { set((s) => ({ ui: { ...s.ui, ...(typeof patch === 'function' ? patch(s.ui) : patch) } })); },
   setStyle(patch) { set((s) => ({ style: { ...s.style, ...patch } })); },
+  setFieldType(fieldType) { set((s) => ({ ui: { ...s.ui, fieldType, tool: 'field' } })); },
+  /** The drawing scale is a property of the document, not of the app. */
+  setMeasureScale(measureScale) { const t = get().active(); if (t) get().patchTab(t.id, { measureScale }); },
   setTool(tool) { set((s) => ({ ui: { ...s.ui, tool: s.ui.tool === tool && tool !== 'hand' ? 'hand' : tool, selectedAnnotId: null } })); },
   openSheet(id, props = {}) { set((s) => ({ ui: { ...s.ui, sheet: { id, props }, allTools: false } })); },
   closeSheet() { set((s) => ({ ui: { ...s.ui, sheet: null } })); },

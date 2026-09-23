@@ -2,11 +2,18 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useStore, useActive } from '../state/store.js';
 import { CSS_UNITS, pdfjsLib } from '../core/pdfEngine.js';
 import { Icon } from './ui.jsx';
+import { uniqueFieldName, fieldTypeLabel } from '../core/formOps.js';
+import { pageLines, replaceLine } from '../core/textEdit.js';
+import { DEFAULT_SCALE, measurementOf, pathLengthPoints, polygonAreaPoints, formatLength, formatArea } from '../core/measure.js';
 
 const MARKUP_TOOLS = new Set(['highlight', 'underline', 'strikethrough']);
-const DRAW_TOOLS = new Set(['ink', 'rect', 'circle', 'line', 'arrow', 'redact', 'snapshot']);
+const DRAW_TOOLS = new Set(['ink', 'rect', 'circle', 'line', 'arrow', 'redact', 'snapshot', 'field']);
 const CLICK_TOOLS = new Set(['text', 'note', 'place']);
-const RECT_LIKE = new Set(['rect', 'circle', 'text', 'image', 'signature', 'stamp', 'redact', 'highlight', 'underline', 'strikethrough']);
+// Measuring is click-to-add-vertex rather than drag: a distance needs two
+// points, a perimeter or area as many as the user wants.
+const MEASURE_TOOLS = new Set(['measureDistance', 'measurePerimeter', 'measureArea', 'measureCalibrate']);
+const MEASURE_VERTICES = { measureDistance: 2, measureCalibrate: 2 };
+const RECT_LIKE = new Set(['rect', 'circle', 'text', 'image', 'signature', 'stamp', 'redact', 'highlight', 'underline', 'strikethrough', 'field']);
 
 export default function Viewer() {
   const tab = useActive();
@@ -270,7 +277,79 @@ function PageView({ tab, n, scale, width, height, tool, style, register, root })
       <div className="textLayer" ref={textRef} />
       <div className="search-layer">{hits.map((h, i) => <div key={i} className={`search-hit ${h.current ? 'current' : ''}`} style={{ left: h.x, top: h.y, width: h.w, height: h.h }} />)}</div>
       {viewport && <AnnotLayer tab={tab} n={n} viewport={viewport} tool={tool} style={style} wrapRef={wrapRef} scale={scale} />}
+      {viewport && tool === 'editText' && <TextEditLayer tab={tab} n={n} viewport={viewport} scale={scale} />}
       {!viewport && <div className="page-loading"><Icon name="Loader2" size={18} className="spin" /></div>}
+    </div>
+  );
+}
+
+// ── Editing existing text: outlines each line, click one to retype it ──────
+// Lines are read from the document bytes (not pdf.js), because the editor must
+// see exactly what it will rewrite.
+const lineCache = new WeakMap();   // bytes → Map(pageIndex → Promise<lines>)
+function linesFor(bytes, index) {
+  if (!lineCache.has(bytes)) lineCache.set(bytes, new Map());
+  const pages = lineCache.get(bytes);
+  if (!pages.has(index)) pages.set(index, pageLines(bytes, index).catch((e) => { console.warn('text lines', e); return []; }));
+  return pages.get(index);
+}
+
+function TextEditLayer({ tab, n, viewport, scale }) {
+  const [lines, setLines] = useState(null);
+  const [editing, setEditing] = useState(null);   // { id, value }
+  const busyRef = useRef(false);
+  const inputRef = useRef(null);
+  const { replaceBytes, toast } = useStore();
+
+  useEffect(() => {
+    let alive = true;
+    setLines(null); setEditing(null);
+    linesFor(tab.bytes, n - 1).then((l) => { if (alive) setLines(l); });
+    return () => { alive = false; };
+  }, [tab.bytes, n]);
+  useEffect(() => { if (editing) { inputRef.current?.focus(); inputRef.current?.select(); } }, [editing?.id]); // eslint-disable-line
+
+  const box = (l) => {
+    const [ax, ay] = viewport.convertToViewportPoint(l.box[0], l.box[1]);
+    const [bx, by] = viewport.convertToViewportPoint(l.box[2], l.box[3]);
+    return { left: Math.min(ax, bx), top: Math.min(ay, by), width: Math.max(4, Math.abs(bx - ax)), height: Math.abs(by - ay) };
+  };
+
+  const commit = async () => {
+    if (!editing || busyRef.current) return;
+    const line = lines.find((l) => l.id === editing.id);
+    const value = editing.value;
+    if (!line || value.replace(/\s+/g, ' ').trim() === line.text) { setEditing(null); return; }
+    // Close the editor first so a blur during the save cannot commit twice
+    busyRef.current = true;
+    const pending = editing;
+    setEditing(null);
+    let info = null;
+    try {
+      await replaceBytes(tab.id, async (b) => { info = await replaceLine(b, n - 1, line.id, value); return info.unchanged ? null : info.bytes; }, { label: 'Edit text' });
+      if (info?.substituted) toast(`The original font lacks some of these characters, so ${info.font} was used for this line`, { icon: 'info', ms: 5000 });
+    } catch (e) {
+      toast(e.message || String(e), { error: true, ms: 6000 });
+      setEditing(pending);
+    } finally { busyRef.current = false; }
+  };
+
+  if (!lines) return <div className="textedit-layer" />;
+  return (
+    <div className="textedit-layer">
+      {lines.map((l) => {
+        const r = box(l);
+        if (editing?.id === l.id) {
+          return <input key={l.id} ref={inputRef} className="textedit-input" style={{ left: r.left - 2, top: r.top - 1, minWidth: r.width + 24, height: r.height + 2, fontSize: l.size * viewport.scale * 0.92 }}
+            value={editing.value} spellCheck={false} size={Math.max(4, editing.value.length + 2)}
+            onChange={(e) => setEditing({ id: l.id, value: e.target.value })}
+            onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); commit(); } else if (e.key === 'Escape') setEditing(null); }}
+            onBlur={commit} />;
+        }
+        return <div key={l.id} className={`textedit-line ${l.editable ? '' : 'locked'}`} style={r}
+          title={l.editable ? 'Click to edit this line' : l.reason}
+          onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); if (l.editable && !busyRef.current) setEditing({ id: l.id, value: l.text }); }} />;
+      })}
     </div>
   );
 }
@@ -290,13 +369,14 @@ function AnnotLayer({ tab, n, viewport, tool, style, wrapRef, scale }) {
   const selectedId = useStore((s) => s.ui.selectedAnnotId);
   const editingId = useStore((s) => s.ui.editingAnnotId);
   const placing = useStore((s) => s.ui.placing);
-  const { addAnnot, updateAnnot, removeAnnot, selectAnnot, setTool, setUi, toast, snapshotUndo } = useStore();
+  const { addAnnot, updateAnnot, removeAnnot, selectAnnot, setTool, setUi, toast, snapshotUndo, openSheet } = useStore();
   const [draft, setDraft] = useState(null);
+  const [poly, setPoly] = useState(null);   // in-progress measurement: { type, points, cursor }
   const drag = useRef(null);
   const toPdf = (x, y) => viewport.convertToPdfPoint(x, y);
   const toView = (x, y) => viewport.convertToViewportPoint(x, y);
   const local = (e) => { const r = wrapRef.current.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-  const interactive = DRAW_TOOLS.has(tool) || CLICK_TOOLS.has(tool);
+  const interactive = DRAW_TOOLS.has(tool) || CLICK_TOOLS.has(tool) || MEASURE_TOOLS.has(tool);
   const viewRect = (r) => {
     const [ax, ay] = toView(r[0], r[1]), [bx, by] = toView(r[2], r[3]);
     return { x: Math.min(ax, bx), y: Math.min(ay, by), w: Math.abs(bx - ax), h: Math.abs(by - ay) };
@@ -311,6 +391,7 @@ function AnnotLayer({ tab, n, viewport, tool, style, wrapRef, scale }) {
     if (e.target.closest('.annot-el, .annot-handle, .annot-editor')) return;
     e.preventDefault(); e.stopPropagation();
     const [x, y] = local(e);
+    if (MEASURE_TOOLS.has(tool)) { addVertex(x, y); return; }
     if (tool === 'text') {
       const p = toPdf(x, y); const w = 220, h = style.fontSize * 1.5 + 8;
       const a = addAnnot({ type: 'text', page: n, rect: [p[0], p[1] - h, p[0] + w, p[1]], text: '', fontSize: style.fontSize, textColor: style.textColor, color: style.textColor });
@@ -331,6 +412,7 @@ function AnnotLayer({ tab, n, viewport, tool, style, wrapRef, scale }) {
     setDraft({ type: tool, x1: x, y1: y, x2: x, y2: y, points: [[x, y]] });
   };
   const onMove = (e) => {
+    if (poly) { const [px, py] = local(e); setPoly((p) => (p ? { ...p, cursor: [px, py] } : p)); return; }
     if (!draft) return;
     const [x, y] = local(e);
     setDraft((d) => (tool === 'ink' ? { ...d, points: [...d.points, [x, y]], x2: x, y2: y } : { ...d, x2: x, y2: y }));
@@ -350,6 +432,20 @@ function AnnotLayer({ tab, n, viewport, tool, style, wrapRef, scale }) {
     if (d.type === 'rect' || d.type === 'circle') addAnnot({ type: d.type, page: n, rect: pdfRectFromView(d.x1, d.y1, d.x2, d.y2), color: style.color, width: style.width, opacity: style.opacity });
     else if (d.type === 'line' || d.type === 'arrow') { const a = toPdf(d.x1, d.y1), b = toPdf(d.x2, d.y2); addAnnot({ type: d.type, page: n, rect: pdfRectFromView(d.x1, d.y1, d.x2, d.y2), line: [a[0], a[1], b[0], b[1]], color: style.color, width: style.width, opacity: style.opacity }); }
     else if (d.type === 'redact') addAnnot({ type: 'redact', page: n, rect: pdfRectFromView(d.x1, d.y1, d.x2, d.y2), color: '#000000' });
+    else if (d.type === 'field') {
+      const s = useStore.getState();
+      const fieldType = s.ui.fieldType || 'text';
+      // names have to be unique across pending boxes and fields already in the file
+      const taken = new Set(s.active().annots.filter((x) => x.type === 'field').map((x) => x.name));
+      const isRadio = fieldType === 'radio';
+      const group = isRadio ? ([...taken].find((t) => t.startsWith('Group')) ?? uniqueFieldName('radio', taken)) : uniqueFieldName(fieldType, taken);
+      const a = addAnnot({
+        type: 'field', fieldType, name: group, page: n, rect: pdfRectFromView(d.x1, d.y1, d.x2, d.y2),
+        ...(isRadio ? { exportValue: `Choice${s.active().annots.filter((x) => x.type === 'field' && x.name === group).length + 1}` } : {}),
+        ...(fieldType === 'dropdown' || fieldType === 'list' ? { options: ['Option 1', 'Option 2'] } : {}),
+      });
+      selectAnnot(a.id);
+    }
     else if (d.type === 'snapshot') {
       const canvas = wrapRef.current.querySelector('canvas');
       const dpr = canvas.width / viewport.width;
@@ -361,6 +457,60 @@ function AnnotLayer({ tab, n, viewport, tool, style, wrapRef, scale }) {
       setTool('hand');
     }
   };
+
+  // ── measuring: click to add a vertex, double-click (or Enter) to finish ────
+  const measureScale = tab.measureScale || DEFAULT_SCALE;
+
+  const commitPoly = useCallback((raw) => {
+    const enough = tool === 'measureArea' ? 3 : 2;
+    setPoly(null);
+    // finishing with a double-click lands two clicks on the same spot; drop
+    // vertices that sit on top of their predecessor
+    const points = (raw || []).filter((p, i, all) => i === 0 || Math.hypot(p[0] - all[i - 1][0], p[1] - all[i - 1][1]) > 2);
+    if (points.length < enough) return;
+    const pdfPoints = points.map(([x, y]) => toPdf(x, y));
+    const xs = pdfPoints.map((p) => p[0]), ys = pdfPoints.map((p) => p[1]);
+
+    if (tool === 'measureCalibrate') {
+      setUi({ calibration: { points: pathLengthPoints(pdfPoints), page: n } });
+      setTool('hand');
+      openSheet('measureScale', { calibrating: true });
+      return;
+    }
+    const m = measurementOf(tool, pdfPoints, measureScale);
+    const a = addAnnot({
+      type: tool, page: n, points: pdfPoints,
+      rect: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
+      color: style.color, width: style.width, opacity: style.opacity,
+      scale: measureScale, label: m.label, contents: m.label,
+    });
+    selectAnnot(a.id);
+  }, [tool, measureScale, n, style, addAnnot, selectAnnot, setUi, setTool, openSheet]); // eslint-disable-line
+
+  const addVertex = (x, y) => {
+    const limit = MEASURE_VERTICES[tool];
+    const next = poly && poly.type === tool ? [...poly.points, [x, y]] : [[x, y]];
+    if (limit && next.length >= limit) { commitPoly(next); return; }
+    setPoly({ type: tool, points: next, cursor: [x, y] });
+  };
+
+  // finish an open perimeter/area, or abandon it
+  useEffect(() => {
+    if (!poly) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); setPoly(null); }
+      else if (e.key === 'Enter') { e.preventDefault(); commitPoly(poly.points); }
+      else if (e.key === 'Backspace' && poly.points.length > 1) {
+        e.preventDefault();
+        setPoly((p) => ({ ...p, points: p.points.slice(0, -1) }));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [poly, commitPoly]);
+
+  // switching tools abandons an unfinished measurement
+  useEffect(() => { setPoly(null); }, [tool]);
 
   // move / resize of existing pending annotations
   const startDrag = (e, a, handle = null) => {
@@ -394,10 +544,11 @@ function AnnotLayer({ tab, n, viewport, tool, style, wrapRef, scale }) {
 
   const cursor = tool === 'text' ? 'text' : tool === 'place' ? 'copy' : interactive ? 'crosshair' : undefined;
   return (
-    <div className={`annot-layer ${interactive ? 'interactive' : ''}`} style={{ cursor }} onPointerDown={onDown} onPointerMove={(e) => { onMove(e); dragMove(e); }} onPointerUp={(e) => { onUp(e); dragEnd(); }} onPointerCancel={dragEnd}>
+    <div className={`annot-layer ${interactive ? 'interactive' : ''}`} style={{ cursor }} onPointerDown={onDown} onPointerMove={(e) => { onMove(e); dragMove(e); }} onPointerUp={(e) => { onUp(e); dragEnd(); }} onPointerCancel={dragEnd} onDoubleClick={(e) => { if (poly) { e.preventDefault(); commitPoly(poly.points); } }}>
       <svg className="annot-svg" width={viewport.width} height={viewport.height}>
         {annots.map((a) => <Shape key={a.id} a={a} viewRect={viewRect} toView={toView} scale={scale} selected={selectedId === a.id} onDown={(e) => startDrag(e, a)} />)}
         {draft && <Draft d={draft} style={style} />}
+        {poly && <PolyDraft poly={poly} tool={tool} style={style} toPdf={toPdf} measureScale={measureScale} />}
       </svg>
       {annots.filter((a) => ['text', 'note', 'image', 'signature', 'stamp'].includes(a.type)).map((a) => (
         <HtmlAnnot key={a.id} a={a} vr={viewRect(a.rect)} scale={scale} rotation={viewport.rotation} selected={selectedId === a.id} editing={editingId === a.id} onDown={(e) => startDrag(e, a)}
@@ -462,8 +613,62 @@ function Shape({ a, viewRect, toView, scale, selected, onDown }) {
       </g>;
     }
     case 'redact': { const r = viewRect(a.rect); return <g {...common}><rect x={r.x} y={r.y} width={r.w} height={r.h} fill="#000" fillOpacity="0.25" stroke="#e11d48" strokeWidth="1.5" strokeDasharray="4 3" /><text x={r.x + 4} y={r.y + 12} fontSize="10" fill="#e11d48">REDACT</text></g>; }
+    case 'measureDistance': case 'measurePerimeter': case 'measureArea': {
+      const pts = (a.points || []).map(([x, y]) => toView(x, y));
+      if (pts.length < 2) return null;
+      const closed = a.type === 'measureArea';
+      const d = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x},${y}`).join(' ') + (closed ? ' Z' : '');
+      const [lx, ly] = pts.at(-1);
+      const text = a.label || '';
+      return <g {...common} opacity={a.opacity ?? 1}>
+        <path d={d} fill={closed ? a.color : 'none'} fillOpacity={closed ? 0.12 : 0} stroke="transparent" strokeWidth={Math.max(12, sw + 8)} />
+        <path d={d} fill={closed ? a.color : 'none'} fillOpacity={closed ? 0.12 : 0} stroke={a.color} strokeWidth={sw} strokeLinejoin="round" strokeLinecap="round" />
+        {pts.map(([x, y], i) => <circle key={i} cx={x} cy={y} r={Math.max(2, sw)} fill={a.color} />)}
+        {text && <g transform={`translate(${lx + 10}, ${ly - 10})`}>
+          <rect x={-4} y={-11} width={text.length * 6.6 + 8} height={16} rx={3} fill="#111" fillOpacity="0.82" />
+          <text x={0} y={0} fontSize="11" fill="#fff" fontFamily="monospace">{text}</text>
+        </g>}
+      </g>;
+    }
+    case 'field': {
+      const r = viewRect(a.rect);
+      const label = a.fieldType === 'radio' ? `${a.name} · ${a.exportValue || ''}` : a.name;
+      return <g {...common}>
+        <rect x={r.x} y={r.y} width={r.w} height={r.h} fill="#2563eb" fillOpacity="0.10" stroke="#2563eb" strokeWidth="1" strokeDasharray={a.fieldType === 'signature' ? '5 3' : undefined} rx="2" />
+        <text x={r.x + 3} y={r.y + Math.min(11, r.h - 2)} fontSize={Math.min(10, Math.max(7, r.h * 0.5))} fill="#1d4ed8">{label}</text>
+        <title>{`${fieldTypeLabel(a.fieldType)} — ${a.name}`}</title>
+      </g>;
+    }
     default: return null;
   }
+}
+
+/** The measurement being drawn: vertices so far, plus a rubber band to the cursor. */
+function PolyDraft({ poly, tool, style, toPdf, measureScale }) {
+  const pts = poly.points;
+  const live = poly.cursor ? [...pts, poly.cursor] : pts;
+  const closing = tool === 'measureArea' && live.length > 2;
+  const pdf = live.map(([x, y]) => toPdf(x, y));
+
+  let label = '';
+  try {
+    if (tool === 'measureArea') label = live.length > 2 ? formatArea(polygonAreaPoints(pdf), measureScale) : '';
+    else label = live.length > 1 ? formatLength(pathLengthPoints(pdf), measureScale) : '';
+  } catch { label = ''; }
+
+  const d = live.map(([x, y], i) => `${i ? 'L' : 'M'}${x},${y}`).join(' ') + (closing ? ' Z' : '');
+  const [lx, ly] = live.at(-1) || [0, 0];
+  return (
+    <g pointerEvents="none">
+      <path d={d} fill={closing ? style.color : 'none'} fillOpacity={closing ? 0.12 : 0}
+        stroke={style.color} strokeWidth={style.width} strokeDasharray="6 4" strokeLinejoin="round" strokeLinecap="round" />
+      {pts.map(([x, y], i) => <circle key={i} cx={x} cy={y} r={3.5} fill="#fff" stroke={style.color} strokeWidth="1.5" />)}
+      {label && <g transform={`translate(${lx + 10}, ${ly - 10})`}>
+        <rect x={-4} y={-11} width={label.length * 6.6 + 8} height={16} rx={3} fill="#111" fillOpacity="0.82" />
+        <text x={0} y={0} fontSize="11" fill="#fff" fontFamily="monospace">{label}</text>
+      </g>}
+    </g>
+  );
 }
 
 function Draft({ d, style }) {
@@ -473,6 +678,7 @@ function Draft({ d, style }) {
   if (d.type === 'circle') return <ellipse cx={x + w / 2} cy={y + h / 2} rx={w / 2} ry={h / 2} fill="none" stroke={style.color} strokeWidth={style.width} />;
   if (d.type === 'line' || d.type === 'arrow') return <line x1={d.x1} y1={d.y1} x2={d.x2} y2={d.y2} stroke={style.color} strokeWidth={style.width} strokeLinecap="round" />;
   if (d.type === 'redact') return <rect x={x} y={y} width={w} height={h} fill="#000" fillOpacity="0.3" stroke="#e11d48" strokeDasharray="4 3" />;
+  if (d.type === 'field') return <rect x={x} y={y} width={w} height={h} fill="#2563eb" fillOpacity="0.12" stroke="#2563eb" strokeWidth="1" rx="2" />;
   if (d.type === 'snapshot') return <rect x={x} y={y} width={w} height={h} fill="#3b82f6" fillOpacity="0.12" stroke="#3b82f6" strokeDasharray="5 3" />;
   return null;
 }
