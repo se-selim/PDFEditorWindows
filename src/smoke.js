@@ -24,6 +24,25 @@ export async function runSmoke({ outDir }) {
   if (samples.length) {
     await step('open', async () => { const t = await s.openPath(samples[0]); if (!t) throw new Error('open failed'); return { pages: t.numPages }; });
     await sleep(1800);
+    // the invisible selectable text must sit exactly over the drawn text
+    await step('text-layer-aligned', async () => {
+      const t = useStore.getState().active();
+      const page = await t.pdf.getPage(1);
+      const spans = [...document.querySelectorAll('.page-wrap[data-page="1"] .textLayer span')].filter((e) => e.textContent.trim() && !e.querySelector('span'));
+      if (!spans.length) return 'no text on page 1';
+      const scale = Number(getComputedStyle(spans[0].parentElement.closest('.textLayer')).getPropertyValue('--scale-factor')) || 1;
+      const items = (await page.getTextContent()).items.filter((i) => i.str.trim());
+      const ratios = [];
+      spans.slice(0, 60).forEach((sp) => {
+        const it = items.find((i) => i.str === sp.textContent); if (!it) return;
+        const want = Math.hypot(it.transform[2], it.transform[3]) * scale;
+        if (want > 2) ratios.push(sp.getBoundingClientRect().height / want);
+      });
+      ratios.sort((a, b) => a - b);
+      const med = ratios[Math.floor(ratios.length / 2)];
+      if (!(med > 0.8 && med < 1.4)) throw new Error(`text layer height off: ${med?.toFixed(2)}x of the drawn text (${ratios.length} spans)`);
+      return { spans: ratios.length, medianRatio: +med.toFixed(2) };
+    });
     await api.smokeReport({ screenshot: '02-document', steps: report.steps });
     await sleep(300);
     const tab = useStore.getState().active();

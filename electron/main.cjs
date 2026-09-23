@@ -28,6 +28,10 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, bypassCSP: false } },
 ]);
 
+// smoke runs get their own profile, so an installed copy that is open (and its
+// recent files and settings) is left alone
+if (smokeMode) app.setPath('userData', path.join(app.getPath('temp'), 'pdfeditor-smoke-profile'));
+
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();

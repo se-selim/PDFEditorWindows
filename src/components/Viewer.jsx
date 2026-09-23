@@ -274,7 +274,7 @@ function PageView({ tab, n, scale, width, height, tool, style, register, root })
   return (
     <div className="page-wrap" ref={wrapRef} data-page={n} style={{ width, height }}>
       <canvas ref={canvasRef} />
-      <div className="textLayer" ref={textRef} />
+      <div className="textLayer" ref={textRef} onPointerDown={(e) => { const tl = e.currentTarget; tl.classList.add('selecting'); window.addEventListener('pointerup', () => tl.classList.remove('selecting'), { once: true }); }} />
       <div className="search-layer">{hits.map((h, i) => <div key={i} className={`search-hit ${h.current ? 'current' : ''}`} style={{ left: h.x, top: h.y, width: h.w, height: h.h }} />)}</div>
       {viewport && <AnnotLayer tab={tab} n={n} viewport={viewport} tool={tool} style={style} wrapRef={wrapRef} scale={scale} />}
       {viewport && tool === 'editText' && <TextEditLayer tab={tab} n={n} viewport={viewport} />}
