@@ -2,14 +2,16 @@ import React from 'react';
 import { useStore, useActive } from '../state/store.js';
 import { Icon, ColorSwatch, Slider, ProBadge } from './ui.jsx';
 import { launchTool, TOOLS } from '../tools/registry.js';
-import { pageOp, flattenActive } from '../state/menuActions.js';
+import { pageOp, flattenActive, importComments, exportComments } from '../state/menuActions.js';
 import * as ops from '../core/pdfOps.js';
 import { printTab } from '../core/print.js';
+import { FIELD_TYPES } from '../core/formOps.js';
+import { DEFAULT_SCALE, scaleLabel } from '../core/measure.js';
 
 export const RIBBON_TABS = [
   ['home', 'Home', 'House', '#2563eb'], ['comment', 'Comment', 'PenLine', '#f59e0b'], ['view', 'View', 'Eye', '#a855f7'],
   ['document', 'Document', 'FileText', '#22c55e'], ['convert', 'Convert', 'ArrowLeftRight', '#ec4899'], ['tools', 'Tools', 'Wrench', '#06b6d4'],
-  ['protect', 'Protect', 'ShieldCheck', '#ef4444'], ['ai', 'AI Assistant', 'Sparkles', '#8b5cf6'],
+  ['form', 'Form', 'ClipboardCheck', '#0ea5e9'], ['protect', 'Protect', 'ShieldCheck', '#ef4444'], ['ai', 'AI Assistant', 'Sparkles', '#8b5cf6'],
 ];
 
 function Group({ title, children }) { return <div className="rb-group"><div className="rb-items">{children}</div><div className="rb-title">{title}</div></div>; }
@@ -49,6 +51,7 @@ export default function Ribbon() {
         {ribbonTab === 'document' && <DocumentTab />}
         {ribbonTab === 'convert' && <ConvertTab />}
         {ribbonTab === 'tools' && <ToolsTab />}
+        {ribbonTab === 'form' && <FormTab />}
         {ribbonTab === 'protect' && <ProtectTab />}
         {ribbonTab === 'ai' && <AITab />}
       </div>
@@ -90,6 +93,7 @@ function HomeTab() {
       <Item icon="Hand" label="Hand" active={tool === 'hand'} onClick={() => s.setTool('hand')} title="Hand / scroll tool (H)" />
       <Item icon="TextCursor" label="Select" active={tool === 'select'} onClick={() => s.setTool('select')} title="Select text (V)" />
       <Item icon="Type" label={'Add\nText'} active={tool === 'text'} onClick={() => s.setTool('text')} disabled={!has} title="Add a text box — click on the page and type" />
+      <Item icon="TextCursorInput" label={'Edit\nText'} active={tool === 'editText'} onClick={launch('editText')} disabled={!has} pro={!!proOf('editText')} title="Edit existing text — click a line on the page and retype it" />
       <Item icon="PenLine" label="Sign" onClick={launch('signature')} disabled={!has} title="Add a signature" />
       <Item icon="Scan" label="Snapshot" active={tool === 'snapshot'} onClick={() => s.setTool('snapshot')} disabled={!has} title="Drag a region to copy it to the clipboard" />
     </Group>
@@ -137,6 +141,8 @@ function CommentTab() {
   const tab = useActive();
   const has = !!tab?.pdf;
   const tool = s.ui.tool;
+  const P = (id) => !!proOf(id);
+  const scaleText = (() => { try { return scaleLabel(tab?.measureScale || DEFAULT_SCALE); } catch { return 'Set scale'; } })();
   const st = s.style;
   const T = (id, icon, label, title) => <Item icon={icon} label={label} active={tool === id} onClick={() => s.setTool(id)} disabled={!has} title={title} />;
   return <>
@@ -172,11 +178,24 @@ function CommentTab() {
         <Slider label="Width" min={1} max={12} step={0.5} value={st.width} onChange={(v) => s.setStyle({ width: v })} format={(v) => `${v}px`} />
       </div>
     </Group>
+    <Group title="Measure">
+      <Item icon="RulerDimensionLine" label="Distance" active={tool === 'measureDistance'} onClick={() => s.setTool('measureDistance')} disabled={!has} pro={P('measure')} title="Click the two ends of a distance" />
+      <Item icon="Spline" label="Perimeter" active={tool === 'measurePerimeter'} onClick={() => s.setTool('measurePerimeter')} disabled={!has} pro={P('measure')} title="Click each corner, then double-click to finish" />
+      <Item icon="Shapes" label="Area" active={tool === 'measureArea'} onClick={() => s.setTool('measureArea')} disabled={!has} pro={P('measure')} title="Click around the shape, then double-click to close it" />
+      <Column>
+        <Small icon="Ruler" label="Set scale…" onClick={() => s.openSheet('measureScale')} disabled={!has} />
+        <Small icon="PencilRuler" label={scaleText} onClick={() => s.openSheet('measureScale')} disabled={!has} />
+      </Column>
+    </Group>
     <Group title="Manage">
       <Item icon="Undo2" label="Undo" onClick={s.undo} disabled={!has || !tab.undo.length} title="Undo (Ctrl+Z)" />
       <Item icon="Redo2" label="Redo" onClick={s.redo} disabled={!has || !tab.redo.length} title="Redo (Ctrl+Shift+Z)" />
       <Item icon="ListChecks" label={'Annot.\nList'} onClick={() => s.setUi({ sidebarVisible: true, sidebarTab: 'annotations' })} disabled={!has} />
       <Item icon="BadgeCheck" label="Flatten" onClick={flattenActive} disabled={!has} title="Flatten annotations into page content" />
+      <Column>
+        <Small icon="FileInput" label="Import comments…" onClick={importComments} disabled={!has} />
+        <Small icon="FileOutput" label="Export comments…" onClick={exportComments} disabled={!has} />
+      </Column>
     </Group>
   </>;
 }
@@ -234,6 +253,7 @@ function DocumentTab() {
         <Small icon="ArrowUp" label="Move Up" onClick={() => pageOp('Move page up', (b) => ops.movePage(b, tab.page - 1, tab.page - 2), { page: tab.page - 1 })} disabled={!has || tab.page <= 1} />
         <Small icon="ArrowDown" label="Move Down" onClick={() => pageOp('Move page down', (b) => ops.movePage(b, tab.page - 1, tab.page), { page: tab.page + 1 })} disabled={!has || tab.page >= tab?.numPages} />
         <Small icon="RefreshCw" label="Rotate All" onClick={() => pageOp('Rotate all pages', (b) => ops.rotatePages(b, [...Array(tab.numPages).keys()], 90))} disabled={!has} />
+        <Small icon="ListOrdered" label="Page Labels" onClick={launch('pageLabels')} disabled={!has} />
       </Column>
     </Group>
     <Group title="Insert">
@@ -292,9 +312,11 @@ function ToolsTab() {
       <Item icon="Globe" label={'Webpage\nto PDF'} onClick={launch('webpage')} />
       <Item icon="FileText" label={'Markdown\nto PDF'} onClick={launch('markdown')} />
       <Item icon="Layers" label={'PDF\nOverlay'} onClick={launch('overlay')} disabled={!has} pro={P('overlay')} />
+      <Item icon="FolderArchive" label="Portfolio" onClick={launch('portfolio')} pro={P('portfolio')} title="Bundle files of any type into one PDF" />
     </Group>
     <Group title="Pages">
       <Item icon="AlignVerticalSpaceAround" label={'Header &\nFooter'} onClick={launch('headerFooter')} disabled={!has} pro={P('headerFooter')} />
+      <Item icon="Hash" label={'Bates\nNumbering'} onClick={launch('bates')} pro={P('bates')} title="Sequential legal numbering across a document or a whole set" />
       <Item icon="LayoutGrid" label={'Layout\nN-up'} onClick={launch('pageLayout')} disabled={!has} pro={P('pageLayout')} />
       <Item icon="BadgeCheck" label="Flatten" onClick={flattenActive} disabled={!has} />
     </Group>
@@ -307,6 +329,13 @@ function ToolsTab() {
       <Item icon="FileDown" label="Compress" onClick={launch('compress')} disabled={!has} pro />
       <Item icon="Zap" label={'Web\nOptimize'} onClick={launch('webOptimize')} disabled={!has} pro />
       <Item icon="Wrench" label={'Repair\nPDF'} onClick={launch('repair')} pro />
+      <Column>
+        <Small icon="PieChart" label="Space usage" onClick={launch('spaceAudit')} disabled={!has} />
+      </Column>
+    </Group>
+    <Group title="Standards">
+      <Item icon="ClipboardCheck" label="Preflight" onClick={launch('preflight')} disabled={!has} pro={P('preflight')} title="Check fonts, image resolution, colour and scripts for print, archive or screen" />
+      <Item icon="Archive" label={'PDF/A'} onClick={launch('pdfa')} disabled={!has} pro={P('pdfa')} title="Convert for long-term archiving (PDF/A-2b or 3b)" />
     </Group>
     <Group title="Utilities">
       <Item icon="ImageDown" label={'Convert\nImages'} onClick={launch('imageConvert')} />
@@ -317,6 +346,7 @@ function ToolsTab() {
       <Item icon="ScanText" label="OCR" onClick={launch('ocr')} disabled={!has} pro />
       <Item icon="ImagePlus" label={'Extract\nImages'} onClick={launch('extractImages')} disabled={!has} />
       <Item icon="ClipboardList" label={'Annot.\nSummary'} onClick={launch('annotSummary')} disabled={!has} />
+      <Item icon="Accessibility" label={'Accessi-\nbility'} onClick={launch('accessibility')} disabled={!has} pro={P('accessibility')} title="Check against PDF/UA and WCAG, tag the document and add alternative text" />
       <Item icon="FileType" label={'Export\nto Word'} onClick={launch('wordExport')} disabled={!has} pro />
     </Group>
     <Group title="Compare">
@@ -328,6 +358,41 @@ function ToolsTab() {
   </>;
 }
 
+function FormTab() {
+  const s = useStore();
+  const tab = useActive();
+  const has = !!tab?.pdf;
+  const ui = s.ui;
+  const pending = tab?.annots?.filter((a) => a.type === 'field') || [];
+  return <>
+    <Group title="Add Fields">
+      {FIELD_TYPES.map(([id, label, icon]) => (
+        <Item key={id} icon={icon} label={label.replace(' ', '\n')} disabled={!has}
+          active={ui.tool === 'field' && ui.fieldType === id}
+          onClick={() => (ui.tool === 'field' && ui.fieldType === id ? s.setTool('hand') : s.setFieldType(id))}
+          title={`Drag on the page to place a ${label.toLowerCase()}`} />
+      ))}
+    </Group>
+    <Group title="Manage">
+      <Item icon="ListChecks" label={'Field\nList'} onClick={() => s.openSheet('formDesigner')} disabled={!has}
+        badge={pending.length || undefined} title="Rename fields, edit properties and set the tab order" />
+      <Item icon="WandSparkles" label={'Detect\nFields'} onClick={() => s.openSheet('formDesigner', { detect: true })} disabled={!has}
+        title="Find fill-in lines on a flat form and turn them into fields" />
+      <Item icon="ClipboardCheck" label={'Fill\nForm'} onClick={launch('formFill')} disabled={!has} />
+    </Group>
+    <Group title="Finish">
+      <Item icon="Undo2" label="Undo" onClick={s.undo} disabled={!has || !tab.undo.length} title="Undo (Ctrl+Z)" />
+      <Item icon="Save" label={'Apply &\nSave'} onClick={() => s.saveTab(tab.id)} disabled={!has} active={has && pending.length > 0}
+        title="Write the fields into the document and save" />
+      <Item icon="BadgeCheck" label={'Flatten\nForm'} onClick={() => pageOp('Flatten form', (b) => ops.flattenForms(b))} disabled={!has}
+        title="Make every field non-editable, burning the values into the page" />
+    </Group>
+    {pending.length > 0 && <Group title="Pending">
+      <div className="rb-note"><Icon name="Info" size={13} /><span>{pending.length} field{pending.length === 1 ? '' : 's'} drawn but not written yet — save to apply.</span></div>
+    </Group>}
+  </>;
+}
+
 function ProtectTab() {
   const s = useStore();
   const tab = useActive();
@@ -335,12 +400,15 @@ function ProtectTab() {
   const marks = tab?.annots?.filter((a) => a.type === 'redact').length || 0;
   return <>
     <Group title="Security">
-      <Item icon="PenLine" label="Sign" onClick={launch('signature')} disabled={!has} />
+      <Item icon="PenLine" label="Sign" onClick={launch('signature')} disabled={!has} title="Draw or place a handwritten signature image" />
+      <Item icon="ShieldCheck" label={'Digital\nSignature'} onClick={launch('digitalSign')} disabled={!has} pro title="Sign with a certificate so recipients can verify the document (PAdES)" />
+      <Item icon="ShieldQuestion" label={'Verify\nSignatures'} onClick={launch('verifySignatures')} disabled={!has} title="Check existing signatures and whether the document changed since signing" />
       <Item icon="LockKeyhole" label="Encrypt" onClick={launch('encrypt')} disabled={!has} pro title="Password-protect & encrypt (AES-256)" />
       <Item icon="LockKeyholeOpen" label="Unlock" onClick={launch('unlock')} disabled={!has} title="Remove password protection" />
     </Group>
     <Group title="Redact">
       <Item icon="EyeOff" label={'Mark for\nRedaction'} active={s.ui.tool === 'redact'} onClick={() => s.setTool('redact')} disabled={!has} title="Drag over the content you want removed" badge={marks || undefined} />
+      <Item icon="ScanSearch" label={'Find &\nRedact'} onClick={launch('searchRedact')} disabled={!has} title="Find text or patterns — emails, SSNs, card numbers — and mark every occurrence" />
       <Item icon="ShieldCheck" label={'Apply\nRedactions'} onClick={() => { if (!marks) return s.toast('Nothing marked for redaction yet', { error: true }); s.openSheet('applyRedactions'); }} disabled={!has} title="Permanently remove the marked content" />
     </Group>
     <Group title="Metadata">

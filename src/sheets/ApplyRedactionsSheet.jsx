@@ -1,51 +1,129 @@
-import React from 'react';
+import React, { useState } from 'react';
 import Modal from '../components/Modal.jsx';
-import { Button, Callout } from '../components/ui.jsx';
+import { Button, Callout, Checkbox, Field, Progress, Select } from '../components/ui.jsx';
 import { useStore, useActive } from '../state/store.js';
 import { rasterizePage, loadDocument } from '../core/pdfEngine.js';
-import { replacePagesWithImages } from '../core/pdfOps.js';
-import { writeAnnotations } from '../core/annotWriter.js';
+import { replacePagesWithImages, addTextLayer, stripMetadata } from '../core/pdfOps.js';
+import { recognizePage } from '../core/ocr.js';
+
+const QUALITY = [
+  [200, 'Draft — 200 dpi'],
+  [300, 'Standard — 300 dpi'],
+  [400, 'High — 400 dpi'],
+  [600, 'Archive — 600 dpi'],
+];
 
 export default function ApplyRedactionsSheet() {
   const tab = useActive();
   const { closeSheet, toast, busy, replaceBytes, patchTab } = useStore();
+  const [dpi, setDpi] = useState(300);
+  const [lossless, setLossless] = useState(true);
+  const [reOcr, setReOcr] = useState(false);
+  const [sanitize, setSanitize] = useState(true);
+  const [prog, setProg] = useState(null);
+  const [running, setRunning] = useState(false);
+
   const marks = tab.annots.filter((a) => a.type === 'redact');
   const pages = [...new Set(marks.map((m) => m.page))].sort((a, b) => a - b);
+
   const run = async () => {
-    closeSheet();
+    setRunning(true);
+    // redaction marks must never be written as annotations — strip them first
+    patchTab(tab.id, { annots: tab.annots.filter((a) => a.type !== 'redact') });
     try {
       await busy('Applying redactions…', () => replaceBytes(tab.id, async (base) => {
-        // base already has pending non-redaction annots written; render pages with black boxes burnt in
         const pdf = await loadDocument(base, tab.password);
         const out = [];
-        for (const p of pages) {
+        const mime = lossless ? 'image/png' : 'image/jpeg';
+
+        for (let i = 0; i < pages.length; i++) {
+          const p = pages[i];
+          setProg({ label: `Rendering page ${p} (${i + 1}/${pages.length})…`, value: i / pages.length });
           const page = await pdf.getPage(p);
-          const r = await rasterizePage(pdf, p, { dpi: 200, mime: 'image/png' });
-          const vp = page.getViewport({ scale: 200 / 72 });
-          const img = new Image(); img.src = URL.createObjectURL(new Blob([r.bytes], { type: 'image/png' })); await img.decode();
-          const canvas = document.createElement('canvas'); canvas.width = img.width; canvas.height = img.height;
-          const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0); ctx.fillStyle = '#000';
+          const r = await rasterizePage(pdf, p, { dpi, mime });
+          const vp = page.getViewport({ scale: dpi / 72 });
+
+          const img = new Image();
+          img.src = URL.createObjectURL(new Blob([r.bytes], { type: mime }));
+          await img.decode();
+          const canvas = document.createElement('canvas');
+          canvas.width = img.width; canvas.height = img.height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0);
+          ctx.fillStyle = '#000';
           for (const m of marks.filter((x) => x.page === p)) {
-            const a = vp.convertToViewportPoint(m.rect[0], m.rect[1]), b = vp.convertToViewportPoint(m.rect[2], m.rect[3]);
+            const a = vp.convertToViewportPoint(m.rect[0], m.rect[1]);
+            const b = vp.convertToViewportPoint(m.rect[2], m.rect[3]);
             ctx.fillRect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
           }
-          const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.92));
-          out.push({ index: p - 1, bytes: new Uint8Array(await blob.arrayBuffer()), type: 'jpg', pointsWidth: r.pointsWidth, pointsHeight: r.pointsHeight });
           URL.revokeObjectURL(img.src);
+
+          const blob = await new Promise((res) => canvas.toBlob(res, mime, lossless ? undefined : 0.92));
+          out.push({
+            index: p - 1, bytes: new Uint8Array(await blob.arrayBuffer()),
+            type: lossless ? 'png' : 'jpg',
+            pointsWidth: r.pointsWidth, pointsHeight: r.pointsHeight,
+          });
+          canvas.width = canvas.height = 0;
         }
         pdf.destroy();
-        return replacePagesWithImages(base, out);
+
+        let bytes = await replacePagesWithImages(base, out);
+
+        // the flattened pages are pictures now; put searchable text back if asked
+        if (reOcr) {
+          const flat = await loadDocument(bytes);
+          for (let i = 0; i < pages.length; i++) {
+            const p = pages[i];
+            setProg({ label: `Recognising text on page ${p} (${i + 1}/${pages.length})…`, value: i / pages.length });
+            const rec = await recognizePage(flat, p, {
+              onProgress: (s, v) => setProg({ label: `Page ${p} — ${s}`, value: (i + (v || 0)) / pages.length }),
+            });
+            bytes = await addTextLayer(bytes, p - 1, rec.words, rec.scale, rec.height);
+          }
+          flat.destroy();
+        }
+
+        if (sanitize) bytes = await stripMetadata(bytes);
+        return bytes;
       }, { label: 'Apply redactions' }));
+
+      setProg(null);
+      closeSheet();
       toast(`${marks.length} area${marks.length === 1 ? '' : 's'} permanently redacted on ${pages.length} page${pages.length === 1 ? '' : 's'}`, { icon: 'check' });
-    } catch (e) { toast(`Redaction failed: ${e.message}`, { error: true }); }
+    } catch (e) {
+      setProg(null);
+      toast(`Redaction failed: ${e.message}`, { error: true });
+    } finally { setRunning(false); }
   };
-  // redact marks must not be written as annotations: strip them before replaceBytes writes pending annots
-  const runStripped = async () => { patchTab(tab.id, { annots: tab.annots.filter((a) => a.type !== 'redact') }); await run(); };
+
   return (
-    <Modal title="Apply Redactions" icon="ShieldCheck" onClose={closeSheet} width={480}
-      footer={<><Button onClick={closeSheet}>Cancel</Button><Button variant="danger" icon="ShieldCheck" onClick={runStripped}>Redact permanently</Button></>}>
-      <p><b>{marks.length}</b> marked area{marks.length === 1 ? '' : 's'} on page{pages.length === 1 ? '' : 's'} {pages.join(', ')} will be blacked out.</p>
-      <Callout kind="warn">Affected pages are re-rendered as images so the underlying text and graphics are truly removed. Text on those pages will no longer be selectable or searchable (run OCR afterwards if needed).</Callout>
+    <Modal title="Apply Redactions" icon="ShieldCheck" width={560}
+      subtitle="This cannot be undone once the document is saved."
+      onClose={closeSheet}
+      footer={<>
+        <Button onClick={closeSheet}>Cancel</Button>
+        <span style={{ flex: 1 }} />
+        <Button variant="danger" icon="ShieldCheck" onClick={run} loading={running} disabled={!marks.length}>Redact permanently</Button>
+      </>}>
+
+      <p><b>{marks.length}</b> marked area{marks.length === 1 ? '' : 's'} on page{pages.length === 1 ? '' : 's'} {pages.join(', ')} will be removed.</p>
+
+      <div className="row">
+        <Field label="Output quality" className="grow"><Select value={dpi} onChange={(v) => setDpi(Number(v))} options={QUALITY} /></Field>
+      </div>
+      <Checkbox label="Lossless (PNG) — keeps text edges sharp; larger file" checked={lossless} onChange={setLossless} />
+      <Checkbox label="Re-recognise text so the pages stay searchable (slower)" checked={reOcr} onChange={setReOcr} />
+      <Checkbox label="Also strip document metadata" checked={sanitize} onChange={setSanitize} />
+
+      {prog && <Progress label={prog.label} value={prog.value} />}
+
+      <Callout kind="warn">
+        Affected pages are re-rendered as images, so the underlying text and graphics are genuinely gone —
+        not merely hidden behind a black box. Those pages become pictures: text on them is no longer
+        selectable unless you tick re-recognise, and vector artwork on them loses its sharpness at very
+        high zoom. Pages with no marks are untouched.
+      </Callout>
     </Modal>
   );
 }

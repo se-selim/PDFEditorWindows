@@ -1,5 +1,6 @@
 // Renderer-side entitlement helpers. The truth lives in the main process.
 export const PRO_FEATURES = {
+  editText: { title: 'Edit Text', pitch: 'Click any line of text on the page and retype it — in the original font where possible.' },
   officeConversion: { title: 'Convert Documents', pitch: 'Convert Word, Excel, PowerPoint, ODF and EPUB files to and from PDF.' },
   wordExport: { title: 'Export to Word', pitch: 'Turn a PDF back into an editable Word, RTF, HTML or OpenDocument file.' },
   ocr: { title: 'OCR', pitch: 'Recognise text in scans and photos so they become searchable and selectable.' },
@@ -15,6 +16,13 @@ export const PRO_FEATURES = {
   pageLayout: { title: 'Page Layout', pitch: 'Print multiple pages per sheet, resize to standard sizes and split spreads.' },
   overlay: { title: 'PDF Overlay', pitch: 'Stack two PDFs with opacity and alignment control, for stamps and letterheads.' },
   headerFooter: { title: 'Header & Footer', pitch: 'Add page numbers, dates and running headers across a whole document.' },
+  preflight: { title: 'Preflight', pitch: 'Check fonts, image resolution, colour and transparency before a document goes to print or archive.' },
+  pdfa: { title: 'PDF/A', pitch: 'Convert documents to PDF/A-2b or PDF/A-3b for long-term archiving, with an honest report of anything that could not be fixed.' },
+  portfolio: { title: 'PDF Portfolio', pitch: 'Bundle files of any type into a single PDF portfolio with a cover sheet.' },
+  accessibility: { title: 'Accessibility', pitch: 'Check a document against PDF/UA and WCAG, tag it automatically and add alternative text.' },
+  measure: { title: 'Measuring Tools', pitch: 'Measure distance, perimeter and area on scaled drawings, with calibration.' },
+  bates: { title: 'Bates Numbering', pitch: 'Stamp sequential identifiers across a whole document set, as discovery and disclosure require.' },
+  digitalSign: { title: 'Digital Signature', pitch: 'Sign with a certificate (PAdES) so recipients can verify who signed and that nothing changed since.' },
 };
 
 export const PRO_PITCH = {

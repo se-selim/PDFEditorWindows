@@ -33,7 +33,24 @@ const TOOLS = {
       : isMac ? ['/Applications/LibreOffice.app/Contents/MacOS/soffice'] : ['/usr/bin/soffice', '/usr/bin/libreoffice', '/snap/bin/libreoffice'],
     installHint: 'Install LibreOffice from https://www.libreoffice.org/download/ (or run scripts\\fetch-helpers.ps1 to bundle it).',
   },
+  // Optional: PDF/A and PDF/UA validation. It needs Java, so it is not bundled;
+  // the app checks documents itself and uses veraPDF only when it is installed.
+  verapdf: {
+    displayName: 'veraPDF',
+    bundled: isWin ? ['verapdf/verapdf.bat'] : ['verapdf/verapdf'],
+    fallbacks: isWin
+      ? ['C:\\Program Files\\veraPDF\\verapdf.bat', 'C:\\Program Files (x86)\\veraPDF\\verapdf.bat',
+         path.join(os.homedir(), 'verapdf', 'verapdf.bat'), path.join(os.homedir(), 'veraPDF', 'verapdf.bat')]
+      : ['/usr/local/bin/verapdf', '/opt/homebrew/bin/verapdf', path.join(os.homedir(), 'verapdf', 'verapdf')],
+    whichName: isWin ? 'verapdf.bat' : 'verapdf',
+    // exit 1 means "ran, and found the file non-compliant" — a result, not a crash
+    okCodes: [0, 1],
+    installHint: 'Install veraPDF (free, needs Java) from https://verapdf.org/software/ for independent PDF/A validation.',
+  },
 };
+
+/** Arguments for cmd.exe, which a .bat has to run through. */
+const quoteForCmd = (a) => (/^[\w./:\\-]+$/.test(a) ? a : `"${String(a).replace(/"/g, '""')}"`);
 
 const cache = new Map();
 
@@ -70,15 +87,19 @@ async function locate(name) {
     if (isExecutable(p)) { found = p; break; }
   }
   if (!found) for (const p of spec.fallbacks) if (isExecutable(p)) { found = p; break; }
-  if (!found) found = await whichSync(name === 'soffice' && isWin ? 'soffice.exe' : name);
+  if (!found) found = await whichSync(spec.whichName || (name === 'soffice' && isWin ? 'soffice.exe' : name));
   if (found) cache.set(name, found);
   return found;
 }
 
-function run(exe, args, { timeout = 180000, cwd, env } = {}) {
+function run(exe, args, { timeout = 180000, cwd, env, okCodes = [0, 3] } = {}) {
   return new Promise((resolve, reject) => {
     let out = '', err = '', done = false;
-    const child = spawn(exe, args, { cwd, env: richEnv(env), windowsHide: true });
+    // Node refuses to spawn .bat/.cmd directly (CVE-2024-27980); they need a shell
+    const isScript = isWin && /\.(bat|cmd)$/i.test(exe);
+    const child = isScript
+      ? spawn(quoteForCmd(exe), args.map(quoteForCmd), { cwd, env: richEnv(env), windowsHide: true, shell: true })
+      : spawn(exe, args, { cwd, env: richEnv(env), windowsHide: true });
     const timer = setTimeout(() => {
       if (done) return;
       done = true;
@@ -91,7 +112,7 @@ function run(exe, args, { timeout = 180000, cwd, env } = {}) {
     child.on('close', (code) => {
       if (done) return;
       done = true; clearTimeout(timer);
-      if (code === 0 || code === 3 /* qpdf: warnings */) resolve({ stdout: out, stderr: err, code });
+      if (okCodes.includes(code)) resolve({ stdout: out, stderr: err, code });   // qpdf: 3 = warnings
       else reject(new Error(`${path.basename(exe)} failed (exit ${code}).\n${(err || out).slice(0, 600)}`));
     });
   });
@@ -108,6 +129,7 @@ async function runTool(name, args, opts = {}) {
     args = [`-env:UserInstallation=${profileUrl}`, '--headless', '--norestore', '--nologo', '--nolockcheck', ...args];
     opts = { timeout: 300000, ...opts };
   }
+  if (TOOLS[name].okCodes) opts = { okCodes: TOOLS[name].okCodes, timeout: 300000, ...opts };
   return run(exe, args, opts);
 }
 
@@ -125,4 +147,4 @@ function register() {
   });
 }
 
-module.exports = { register, locate, runTool, TOOLS };
+module.exports = { register, locate, runTool, run, TOOLS };

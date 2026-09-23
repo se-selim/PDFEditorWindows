@@ -9,6 +9,7 @@ const render = require('./ipc/render.cjs');
 const ai = require('./ipc/ai.cjs');
 const secrets = require('./ipc/secrets.cjs');
 const license = require('./ipc/license.cjs');
+const sign = require('./ipc/sign.cjs');
 const store = require('./ipc/store.cjs');
 const menu = require('./menu.cjs');
 
@@ -156,6 +157,7 @@ app.whenReady().then(() => {
   ai.register();
   secrets.register();
   license.register();
+  sign.register();
   store.register((list) => menu.install({ getWindow: () => mainWindow, recents: list }));
   registerWindowIpc();
   menu.install({ getWindow: () => mainWindow, recents: store.recents() });

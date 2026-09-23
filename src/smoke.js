@@ -74,6 +74,50 @@ export async function runSmoke({ outDir }) {
     await api.smokeReport({ screenshot: '10-search', steps: report.steps });
     await sleep(300);
     await step('close-annotated', async () => { const st = useStore.getState(); await st.closeTab(st.activeId, { force: true }); });
+    // Edit Text through the real overlay: click a line, retype, Enter — then
+    // confirm with pdf.js (independent of the editor's own text reader).
+    const pageText = async () => {
+      const page = await useStore.getState().active().pdf.getPage(1);
+      return (await page.getTextContent()).items.map((i) => i.str).join(' ').replace(/\s+/g, ' ');
+    };
+    const waitFor = async (fn, ms = 6000) => { const end = Date.now() + ms; let v; while (!(v = fn()) && Date.now() < end) await sleep(100); return v; };
+    const editLine = async (nth, makeText) => {
+      const st = useStore.getState();
+      if (st.ui.tool !== 'editText') st.setTool('editText');
+      const lines = await waitFor(() => { const l = document.querySelectorAll('.page-wrap[data-page="1"] .textedit-line:not(.locked)'); return l.length ? l : null; });
+      if (!lines) throw new Error('no editable line boxes appeared');
+      const locked = document.querySelectorAll('.page-wrap[data-page="1"] .textedit-line.locked').length;
+      const target = lines[Math.min(nth, lines.length - 1)];
+      target.scrollIntoView({ block: 'center' });
+      target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+      const input = await waitFor(() => document.querySelector('.textedit-input'));
+      if (!input) throw new Error('clicking a line did not open the editor');
+      const before = input.value;
+      const after = makeText(before);
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, after);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      const version = st.active().docVersion;
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      const changed = await waitFor(() => useStore.getState().active().docVersion > version, 10000);
+      if (!changed) throw new Error(`edit was not applied (${document.querySelector('.toast')?.textContent || 'no message'})`);
+      const text = await pageText();
+      if (!text.includes(after.trim())) throw new Error(`pdf.js does not see the new text "${after}"`);
+      return { editable: lines.length, locked, before, after };
+    };
+    await step('edit-text-same-font', async () => editLine(0, (t) => (t.length > 3 ? t.slice(0, -1) : `${t}${t}`)));
+    await sleep(900);
+    await api.smokeReport({ screenshot: '07b-edit-text', steps: report.steps });
+    await step('edit-text-substitute', async () => editLine(2, () => 'Edited by the smoke test 2026'));
+    await sleep(900);
+    await api.smokeReport({ screenshot: '07c-edit-text-2', steps: report.steps });
+    await step('edit-text-undo', async () => {
+      const st = useStore.getState();
+      await st.undo(); await st.undo();
+      st.setTool('hand');
+      const text = await pageText();
+      if (text.includes('Edited by the smoke test 2026')) throw new Error('undo did not restore the text');
+      return st.active().undo.length;
+    });
     await step('page-ops', async () => {
       const t = useStore.getState().active(); const b = t.bytes;
       const out = {};
@@ -210,7 +254,7 @@ export async function runSmoke({ outDir }) {
       const { default: SheetHostMod } = { default: null };
       const ids = ['merge', 'split', 'compress', 'crop', 'pageLayout', 'overlay', 'convert', 'imagesToPdf', 'webpage', 'markdown',
         'exportImages', 'wordExport', 'imageConvert', 'extractImages', 'signature', 'stamp', 'insertImage', 'headerFooter',
-        'metadata', 'bookmarks', 'formFill', 'flatten', 'annotSummary', 'encrypt', 'unlock', 'webOptimize', 'repair', 'ocr',
+        'metadata', 'bookmarks', 'bates', 'formFill', 'formDesigner', 'flatten', 'annotSummary', 'accessibility', 'encrypt', 'unlock', 'digitalSign', 'searchRedact', 'measureScale', 'preflight', 'pdfa', 'pageLabels', 'spaceAudit', 'portfolio', 'webOptimize', 'repair', 'ocr',
         'qr', 'passwordGen', 'blankPage', 'invoice', 'aiAssistant', 'aiTools', 'aiSettings', 'batch', 'properties',
         'license', 'paywall', 'preferences', 'shortcuts', 'about', 'thirdParty', 'gotoPage'];
       const st = useStore.getState();

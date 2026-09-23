@@ -7,6 +7,8 @@
 //     textColor, author, created, imageDataUrl, imageType, contents }
 import { PDFName, PDFNumber, PDFArray, PDFDict, PDFHexString, PDFString, PDFRef, PDFStream, StandardFonts } from 'pdf-lib';
 import { load, save } from './pdfOps.js';
+import { applyFieldSpecs } from './formOps.js';
+import { measureDict } from './measure.js';
 import { hexToRgb, dataUrlToBytes } from './util.js';
 
 const f = (n) => (Math.round(n * 100) / 100).toString();
@@ -52,13 +54,18 @@ export async function writeAnnotations(bytes, annots, { author = '' } = {}) {
     if (bold) return (helvBold ||= await doc.embedFont(StandardFonts.HelveticaBold));
     return (helv ||= await doc.embedFont(StandardFonts.Helvetica));
   };
+  // Form fields are AcroForm objects, not annotations — collect them and let
+  // formOps build them once the ordinary annotations are in place.
+  const fieldSpecs = [];
   for (const a of annots) {
+    if (a.type === 'field') { fieldSpecs.push(a); continue; }
     const page = pages[a.page - 1];
     if (!page) continue;
     const ref = await buildAnnotation(doc, page, a, font, author);
     if (ref) page.node.addAnnot(ref);
   }
-  return save(doc);
+  if (fieldSpecs.length) await applyFieldSpecs(doc, fieldSpecs);
+  return save(doc, { updateFieldAppearances: fieldSpecs.length > 0 });
 }
 
 async function buildAnnotation(doc, page, a, getFont, defaultAuthor) {
@@ -118,6 +125,47 @@ async function buildAnnotation(doc, page, a, getFont, defaultAuthor) {
       ap = makeAP(doc, content, [x1, y1, x2, y2], { ExtGState: { GS: gs } });
       dict = { ...base, Subtype: a.type === 'rect' ? 'Square' : 'Circle', C: colorArr(color), BS: ctx.obj({ W: width, S: 'S' }) };
       if (a.fill) dict.IC = colorArr(a.fill);
+      break;
+    }
+    // Measurements are written as the standard dimension annotations, with the
+    // /Measure dictionary that tells any reader how page units map to the real
+    // world — so Acrobat and PDF-XChange show the same numbers we do.
+    case 'measureDistance': case 'measurePerimeter': case 'measureArea': {
+      const pts = (a.points || []).filter(Boolean);
+      if (pts.length < 2) return null;
+      const closed = a.type === 'measureArea';
+      const gs = extGState(doc, { opacity });
+      const font = await getFont(false);
+      const size = 9;
+      const label = a.label || '';
+
+      let content = `/GS gs ${colorOp(color, true)} ${colorOp(color)} ${f(width)} w 1 J 1 j\n`;
+      content += `${f(pts[0][0])} ${f(pts[0][1])} m ` + pts.slice(1).map(([px, py]) => `${f(px)} ${f(py)} l`).join(' ');
+      content += closed ? ' h B\n' : ' S\n';
+      for (const [px, py] of pts) content += `${f(px - width)} ${f(py - width)} ${f(width * 2)} ${f(width * 2)} re f\n`;
+      if (label) {
+        const [ex, ey] = pts.at(-1);
+        const tw = font.widthOfTextAtSize(label, size);
+        content += `q 0.07 0.07 0.07 rg ${f(ex + 6)} ${f(ey + 2)} ${f(tw + 6)} ${f(size + 5)} re f Q\n`;
+        content += `BT /HeBo ${size} Tf 1 1 1 rg ${f(ex + 9)} ${f(ey + 5)} Td (${escapePdfText(label)}) Tj ET\n`;
+      }
+
+      const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+      const pad = width * 4 + (label ? 120 : 8);
+      const bbox = [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad];
+      ap = makeAP(doc, content, bbox, { ExtGState: { GS: gs }, Font: { HeBo: font.ref } });
+
+      const flat = pts.flat();
+      dict = {
+        ...base, Rect: bbox,
+        Subtype: closed ? 'Polygon' : a.type === 'measurePerimeter' ? 'PolyLine' : 'Line',
+        IT: PDFName.of(closed ? 'PolygonDimension' : a.type === 'measurePerimeter' ? 'PolyLineDimension' : 'LineDimension'),
+        C: colorArr(color), BS: ctx.obj({ W: width, S: 'S' }),
+        Contents: PDFHexString.fromText(label),
+      };
+      if (a.type === 'measureDistance') dict.L = flat.slice(0, 4);
+      else dict.Vertices = flat;
+      if (a.scale) { try { dict.Measure = ctx.obj(measureDict(a.scale)); } catch { /* keep the annotation without it */ } }
       break;
     }
     case 'line': case 'arrow': {

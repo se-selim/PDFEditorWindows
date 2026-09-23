@@ -10,7 +10,7 @@
 .PARAMETER SkipLibreOffice
   Only stage qpdf (smaller installer; Office conversion then needs a user-installed LibreOffice).
 #>
-param([switch]$SkipLibreOffice, [string]$QpdfVersion = "12.2.0", [string]$LibreOfficeVersion = "25.2.5")
+param([switch]$SkipLibreOffice, [string]$QpdfVersion = "12.2.0", [string]$LibreOfficeVersion = "25.8.7")
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot

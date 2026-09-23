@@ -20,14 +20,25 @@ const S = {
   stamp: lazy(() => import('../sheets/StampSheet.jsx')),
   insertImage: lazy(() => import('../sheets/InsertImageSheet.jsx')),
   headerFooter: lazy(() => import('../sheets/HeaderFooterSheet.jsx')),
+  bates: lazy(() => import('../sheets/BatesSheet.jsx')),
   metadata: lazy(() => import('../sheets/MetadataSheet.jsx')),
   bookmarks: lazy(() => import('../sheets/BookmarksSheet.jsx')),
   formFill: lazy(() => import('../sheets/FormFillSheet.jsx')),
+  formDesigner: lazy(() => import('../sheets/FormDesignerSheet.jsx')),
   flatten: lazy(() => import('../sheets/FlattenSheet.jsx')),
   annotSummary: lazy(() => import('../sheets/AnnotSummarySheet.jsx')),
   encrypt: lazy(() => import('../sheets/EncryptSheet.jsx')),
   unlock: lazy(() => import('../sheets/UnlockSheet.jsx')),
+  digitalSign: lazy(() => import('../sheets/DigitalSignSheet.jsx')),
   applyRedactions: lazy(() => import('../sheets/ApplyRedactionsSheet.jsx')),
+  searchRedact: lazy(() => import('../sheets/SearchRedactSheet.jsx')),
+  measureScale: lazy(() => import('../sheets/MeasureScaleSheet.jsx')),
+  accessibility: lazy(() => import('../sheets/AccessibilitySheet.jsx')),
+  preflight: lazy(() => import('../sheets/PreflightSheet.jsx')),
+  pdfa: lazy(() => import('../sheets/PreflightSheet.jsx')),
+  pageLabels: lazy(() => import('../sheets/PageLabelsSheet.jsx')),
+  spaceAudit: lazy(() => import('../sheets/SpaceAuditSheet.jsx')),
+  portfolio: lazy(() => import('../sheets/PortfolioSheet.jsx')),
   webOptimize: lazy(() => import('../sheets/QpdfSheet.jsx')),
   repair: lazy(() => import('../sheets/QpdfSheet.jsx')),
   ocr: lazy(() => import('../sheets/OcrSheet.jsx')),
@@ -50,7 +61,7 @@ const S = {
   gotoPage: lazy(() => import('../sheets/GotoPageSheet.jsx')),
 };
 
-const NO_DOC_OK = new Set(['merge', 'convert', 'imagesToPdf', 'webpage', 'markdown', 'imageConvert', 'unlock', 'repair', 'qr', 'passwordGen', 'camera', 'invoice', 'aiSettings', 'batch', 'license', 'paywall', 'preferences', 'shortcuts', 'about', 'thirdParty']);
+const NO_DOC_OK = new Set(['portfolio', 'merge', 'convert', 'imagesToPdf', 'webpage', 'markdown', 'imageConvert', 'unlock', 'repair', 'qr', 'passwordGen', 'camera', 'invoice', 'aiSettings', 'batch', 'license', 'paywall', 'preferences', 'shortcuts', 'about', 'thirdParty']);
 
 export default function SheetHost() {
   const sheet = useStore((s) => s.ui.sheet);

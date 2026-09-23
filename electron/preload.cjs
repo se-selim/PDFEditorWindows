@@ -53,6 +53,10 @@ contextBridge.exposeInMainWorld('pdfEditor', {
   secretSet: (n, v) => invoke('secrets:set', n, v),
   secretHas: (n) => invoke('secrets:has', n),
   secretsEncrypted: () => invoke('secrets:encrypted'),
+  // digital signatures
+  signCertInfo: (p12Path, passphrase) => invoke('sign:certInfo', p12Path, passphrase),
+  signApply: (bytes, options) => invoke('sign:apply', bytes, options),
+  signVerify: (bytes) => invoke('sign:verify', bytes),
   // license
   licenseStatus: () => invoke('license:status'),
   licenseVerify: (k) => invoke('license:verify', k),

@@ -25,6 +25,8 @@ const FILTERS = {
   pdf: [{ name: 'PDF documents', extensions: ['pdf'] }],
   images: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'heic', 'heif', 'tif', 'tiff', 'webp', 'svg', 'bmp', 'gif', 'avif'] }],
   office: [{ name: 'Documents', extensions: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'rtf', 'txt', 'html', 'htm', 'epub', 'md', 'svg', 'jpg', 'jpeg', 'png', 'tif', 'tiff'] }],
+  certificate: [{ name: 'Digital ID files', extensions: ['pfx', 'p12'] }],
+  xfdf: [{ name: 'Comment files (XFDF)', extensions: ['xfdf', 'xml'] }],
   any: [{ name: 'All files', extensions: ['*'] }],
 };
 

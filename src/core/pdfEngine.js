@@ -97,7 +97,12 @@ export async function pageLines(page) {
   }
   // sort by y descending (top of page first), then x
   lines.sort((a, b) => (Math.abs(b.y - a.y) > 2 ? b.y - a.y : a.x - b.x));
-  return lines.map((l) => ({ text: l.parts.join('').replace(/\s+$/g, ''), y: l.y, x: l.x, size: l.h }));
+  // width/height let callers map a position inside the line back to page space
+  return lines.map((l) => ({
+    text: l.parts.join('').replace(/\s+$/g, ''),
+    y: l.y, x: l.x, size: l.h,
+    width: Math.max(0, l.lastX + l.lastW - l.x), height: l.h,
+  }));
 }
 
 export async function pageText(page) {

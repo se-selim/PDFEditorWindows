@@ -8,6 +8,47 @@ import { printTab } from '../core/print.js';
 
 const toolFor = { convert: 'convert', imagesToPdf: 'imagesToPdf', webpage: 'webpage', markdown: 'markdown', camera: 'camera', invoice: 'invoice', exportImages: 'exportImages', wordExport: 'wordExport', annotSummary: 'annotSummary', signature: 'signature', stamp: 'stamp', headerFooter: 'headerFooter', crop: 'crop', pageLayout: 'pageLayout', overlay: 'overlay', merge: 'merge', split: 'split', extractImages: 'extractImages', encrypt: 'encrypt', unlock: 'unlock', compress: 'compress', webOptimize: 'webOptimize', repair: 'repair', ocr: 'ocr', compare: 'compare', batch: 'batch', metadata: 'metadata', bookmarks: 'bookmarks', form: 'formFill', imageConvert: 'imageConvert', qr: 'qr', passwordGen: 'passwordGen', aiAssistant: 'aiAssistant', aiTools: 'aiTools' };
 
+/** Save every comment in the active document (pending ones included) as XFDF. */
+export async function exportComments() {
+  const s = useStore.getState();
+  const tab = s.active();
+  if (!tab?.pdf) return;
+  try {
+    const { exportXfdf } = await import('../core/xfdf.js');
+    const bytes = await s.exportBytes(tab.id);
+    const { xml, count } = await exportXfdf(bytes, { fileName: tab.name || 'document.pdf' });
+    if (!count) { s.toast('This document has no comments to export.', { error: true }); return; }
+    const base = (tab.name || 'document').replace(/\.pdf$/i, '');
+    const path = await window.pdfEditor.saveFile({ defaultPath: `${base}.xfdf`, kind: 'xfdf' });
+    if (!path) return;
+    await window.pdfEditor.writeFile(path, new TextEncoder().encode(xml));
+    s.toast(`${count} comment${count === 1 ? '' : 's'} exported`, { icon: 'check' });
+  } catch (e) { s.toast(`Export failed: ${e.message}`, { error: true }); }
+}
+
+/** Bring comments from an XFDF file in as pending annotations the user can review. */
+export async function importComments() {
+  const s = useStore.getState();
+  const tab = s.active();
+  if (!tab?.pdf) return;
+  const [path] = (await window.pdfEditor.openFiles({ kind: 'xfdf', title: 'Import comments' })) || [];
+  if (!path) return;
+  try {
+    const { parseXfdf } = await import('../core/xfdf.js');
+    const { annots, skipped, fileName } = parseXfdf(await window.pdfEditor.readText(path), { pageCount: tab.numPages });
+    if (!annots.length) { s.toast(skipped.length ? `No usable comments — ${skipped.length} skipped.` : 'That file contains no comments.', { error: true }); return; }
+    const stamp = Date.now();
+    const incoming = annots.map((a, i) => ({ ...a, id: `xfdf-${stamp}-${i}` }));
+    s.patchTab(tab.id, (t) => ({
+      annots: [...t.annots, ...incoming],
+      undo: [...t.undo, { bytes: t.bytes, annots: t.annots, page: t.page, label: 'Import comments' }].slice(-50),
+      redo: [], dirty: true,
+    }));
+    const mismatch = fileName && tab.name && fileName.toLowerCase() !== tab.name.toLowerCase() ? ` (made for ${fileName})` : '';
+    s.toast(`${incoming.length} comment${incoming.length === 1 ? '' : 's'} imported${mismatch}${skipped.length ? ` · ${skipped.length} skipped` : ''} — save to keep them.`, { icon: 'check', ms: 6000 });
+  } catch (e) { s.toast(`Import failed: ${e.message}`, { error: true }); }
+}
+
 export async function pageOp(label, produce, extra = {}) {
   const s = useStore.getState();
   const tab = s.active();
