@@ -210,19 +210,50 @@ export default function FormDesignerSheet({ detect: detectOnOpen = false }) {
   );
 }
 
+const FONT_SIZES = [[0, 'Auto'], ...[8, 9, 10, 11, 12, 14, 16, 18, 24].map((n) => [n, `${n} pt`])];
+const BORDER_WIDTHS = [[0, 'None'], [1, 'Thin'], [2, 'Medium'], [3, 'Thick']];
+
+/** A colour picker with a "none" option — a field's border or fill can be transparent. */
+function ColorOrNone({ label, value, onChange, fallback }) {
+  return (
+    <Field label={label}>
+      <div className="row tight">
+        <input type="color" value={value || fallback} disabled={!value} onChange={(e) => onChange(e.target.value)} aria-label={label} />
+        <Checkbox label="None" checked={!value} onChange={(none) => onChange(none ? null : fallback)} />
+      </div>
+    </Field>
+  );
+}
+
 function FieldProps({ field, onApply }) {
   const [name, setName] = useState(field.name);
   const [tooltip, setTooltip] = useState(field.tooltip || '');
   const [required, setRequired] = useState(field.required);
   const [readOnly, setReadOnly] = useState(field.readOnly);
   const [options, setOptions] = useState((field.options || []).join('\n'));
+  const [look, setLook] = useState(field.appearance || {});
+  const [multiline, setMultiline] = useState(!!field.multiline);
+  const [maxLength, setMaxLength] = useState(field.maxLength ?? '');
+  const [align, setAlign] = useState(field.align || 'left');
   useEffect(() => {
     setName(field.name); setTooltip(field.tooltip || '');
     setRequired(field.required); setReadOnly(field.readOnly);
     setOptions((field.options || []).join('\n'));
+    setLook(field.appearance || {});
+    setMultiline(!!field.multiline); setMaxLength(field.maxLength ?? ''); setAlign(field.align || 'left');
   }, [field]);
+  const patchLook = (p) => setLook((l) => ({ ...l, ...p }));
 
   const hasOptions = field.type === 'dropdown' || field.type === 'list';
+  const isText = field.type === 'text';
+  const hasText = isText || hasOptions || field.type === 'button';
+  // only send what changed, so untouched settings stay exactly as the file had them
+  const lookPatch = () => {
+    const before = field.appearance || {};
+    const out = {};
+    for (const k of ['borderColor', 'backgroundColor', 'borderWidth', 'fontSize', 'textColor']) if (look[k] !== before[k]) out[k] = look[k];
+    return Object.keys(out).length ? { appearance: out } : {};
+  };
   return (
     <div className="form-props">
       <h4 className="form-heading">“{field.name}” properties</h4>
@@ -231,6 +262,23 @@ function FieldProps({ field, onApply }) {
         <Field label="Tooltip" className="grow"><Input value={tooltip} onChange={(e) => setTooltip(e.target.value)} placeholder="Shown on hover" /></Field>
       </div>
       {hasOptions && <Field label="Options (one per line)"><TextArea rows={4} value={options} onChange={(e) => setOptions(e.target.value)} /></Field>}
+      {isText && (
+        <div className="row">
+          <Field label="Alignment"><Select value={align} onChange={setAlign} options={[['left', 'Left'], ['center', 'Center'], ['right', 'Right']]} /></Field>
+          <Field label="Max characters"><Input type="number" min={0} value={maxLength} onChange={(e) => setMaxLength(e.target.value)} placeholder="No limit" style={{ width: 110 }} /></Field>
+          <Checkbox label="Multi-line" checked={multiline} onChange={setMultiline} />
+        </div>
+      )}
+      <h4 className="form-heading">Appearance</h4>
+      <div className="row form-look">
+        <ColorOrNone label="Border" value={look.borderColor} fallback="#000000" onChange={(v) => patchLook({ borderColor: v })} />
+        <Field label="Border width"><Select value={look.borderWidth ?? 1} onChange={(v) => patchLook({ borderWidth: Number(v) })} options={BORDER_WIDTHS} /></Field>
+        <ColorOrNone label="Fill" value={look.backgroundColor} fallback="#ffffff" onChange={(v) => patchLook({ backgroundColor: v })} />
+        {hasText && <>
+          <Field label="Text size"><Select value={look.fontSize ?? 0} onChange={(v) => patchLook({ fontSize: Number(v) })} options={FONT_SIZES} /></Field>
+          <Field label="Text colour"><div className="row tight"><input type="color" value={look.textColor || '#000000'} onChange={(e) => patchLook({ textColor: e.target.value })} aria-label="Text colour" /></div></Field>
+        </>}
+      </div>
       <div className="row">
         <Checkbox label="Required" checked={required} onChange={setRequired} />
         <Checkbox label="Read-only" checked={readOnly} onChange={setReadOnly} />
@@ -238,6 +286,8 @@ function FieldProps({ field, onApply }) {
         <Button size="sm" variant="primary" onClick={() => onApply({
           name, tooltip, required, readOnly,
           ...(hasOptions ? { options: options.split('\n').map((o) => o.trim()).filter(Boolean) } : {}),
+          ...(isText ? { align, multiline, maxLength: maxLength === '' ? 0 : Number(maxLength) } : {}),
+          ...lookPatch(),
         })}>Apply changes</Button>
       </div>
     </div>

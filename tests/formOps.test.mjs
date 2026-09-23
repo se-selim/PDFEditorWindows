@@ -1,10 +1,10 @@
 // Form authoring: creating fields, editing them and setting tab order.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFDocument, PDFName, PDFArray, PDFDict, PDFString, PDFHexString, StandardFonts } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFArray, PDFDict, PDFString, PDFHexString, StandardFonts, decodePDFRawStream } from 'pdf-lib';
 import {
   createFormFields, listFieldsDetailed, deleteFormFields, renameFormField,
-  updateFormField, setTabOrder, detectFieldCandidates, uniqueFieldName, FIELD_TYPES,
+  updateFormField, setTabOrder, detectFieldCandidates, uniqueFieldName, FIELD_TYPES, parseDA, withDA,
 } from '../src/core/formOps.js';
 import { listFormFields, setFormFields } from '../src/core/pdfOps.js';
 
@@ -191,4 +191,41 @@ test('auto-detect finds underscore fill-in lines and keeps their label', () => {
 test('auto-detect ignores runs too short to be a field', () => {
   const found = detectFieldCandidates([{ text: 'a ____ b', x: 0, y: 0, width: 40, height: 10 }], { minWidth: 40 });
   assert.deepEqual(found, []);
+});
+
+test('default appearance strings are parsed and rewritten without losing the font', () => {
+  assert.deepEqual(parseDA('/Helv 12 Tf 0 0 1 rg'), { fontSize: 12, textColor: '#0000ff' });
+  assert.deepEqual(parseDA('/TiRo 0 Tf 0.5 g'), { fontSize: 0, textColor: '#808080' });
+  assert.equal(withDA('/TiRo 10 Tf 0 g', { fontSize: 14 }), '/TiRo 14 Tf 0 g');
+  assert.equal(withDA('/TiRo 10 Tf 0 g', { textColor: '#ff0000' }), '/TiRo 10 Tf 1 0 0 rg');
+  assert.equal(withDA('/Helv 9 Tf 0 0 0 rg', { fontSize: 0, textColor: '#00ff00' }), '/Helv 0 Tf 0 1 0 rg');
+});
+
+test('field appearance is read back and can be changed', async () => {
+  const doc = await PDFDocument.create();
+  doc.addPage([612, 792]);
+  const base = await doc.save();
+  const made = await createFormFields(base, [{ fieldType: 'text', name: 'Styled', page: 1, rect: [72, 600, 272, 624], borderColor: '#ff0000', backgroundColor: '#ffffcc', fontSize: 11 }]);
+  let [f] = await listFieldsDetailed(made.bytes);
+  assert.equal(f.appearance.borderColor, '#ff0000');
+  assert.equal(f.appearance.backgroundColor, '#ffffcc');
+  assert.equal(f.appearance.fontSize, 11);
+  assert.equal(f.multiline, false);
+  assert.equal(f.align, 'left');
+
+  const changed = await updateFormField(made.bytes, 'Styled', { appearance: { borderColor: '#0000ff', backgroundColor: null, borderWidth: 2, fontSize: 16, textColor: '#008000' } });
+  [f] = await listFieldsDetailed(changed);
+  assert.equal(f.appearance.borderColor, '#0000ff');
+  assert.equal(f.appearance.backgroundColor, null);
+  assert.equal(f.appearance.borderWidth, 2);
+  assert.equal(f.appearance.fontSize, 16);
+  assert.equal(f.appearance.textColor, '#008000');
+
+  // the drawn appearance follows: blue stroke, no yellow fill
+  const out = await PDFDocument.load(changed);
+  const widget = out.getForm().getTextField('Styled').acroField.getWidgets()[0];
+  const ap = out.context.lookup(widget.getNormalAppearance());
+  const stream = new TextDecoder('latin1').decode(decodePDFRawStream(ap).decode());
+  assert.match(stream, /0 0 1 RG/);
+  assert.doesNotMatch(stream, /1 1 0\.8\d* rg/);
 });

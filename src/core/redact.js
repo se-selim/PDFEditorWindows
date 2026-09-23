@@ -28,8 +28,15 @@ const escapeLiteral = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  *   { mode: 'regex',   query, caseSensitive }
  * Throws with a readable message if a user-supplied regex does not compile.
  */
-export function buildMatcher({ mode = 'text', query = '', patternId, caseSensitive = false, wholeWord = false } = {}) {
+export function buildMatcher({ mode = 'text', query = '', patternId, caseSensitive = false, wholeWord = false, literals = [] } = {}) {
   let source;
+  if (mode === 'literals') {
+    // exact strings found by someone else (e.g. an AI pass): longest first so a
+    // full name wins over a part of it; any run of whitespace may differ
+    const list = [...new Set(literals.map((l) => String(l).trim()).filter(Boolean))].sort((a, b) => b.length - a.length);
+    if (!list.length) throw new Error('Nothing to look for.');
+    return new RegExp(list.map((l) => l.split(/\s+/).map(escapeLiteral).join('\\s+')).join('|'), 'g');
+  }
   if (mode === 'pattern') {
     source = PATTERN_BY_ID[patternId];
     if (!source) throw new Error(`Unknown pattern “${patternId}”.`);

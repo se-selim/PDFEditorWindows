@@ -159,3 +159,10 @@ test('a zero-length regex match cannot spin forever', () => {
   const found = matchesOnPage(items, buildMatcher({ mode: 'regex', query: 'x*' }));
   assert.ok(Array.isArray(found), 'returned rather than hanging');
 });
+
+test('literal matching prefers the longest string and tolerates whitespace differences', async () => {
+  const { buildMatcher } = await import('../src/core/redact.js');
+  const re = buildMatcher({ mode: 'literals', literals: ['Jane', 'Jane Q. Doe', 'Jane Q. Doe'] });
+  assert.deepEqual('Signed: Jane  Q. Doe, and Jane.'.match(re), ['Jane  Q. Doe', 'Jane']);
+  assert.throws(() => buildMatcher({ mode: 'literals', literals: [' '] }), /Nothing to look for/);
+});

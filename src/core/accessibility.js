@@ -80,6 +80,83 @@ export async function listFigures(bytes) {
   return out;
 }
 
+/**
+ * Where each figure is drawn: { index, page (1-based), rect [x1, y1, x2, y2] }
+ * in PDF user space, or null when it cannot be traced. A figure's structure
+ * element points at marked-content IDs on a page; the images and forms drawn
+ * inside that marked content, transformed by the current matrix, give its box.
+ */
+export async function locateFigures(bytes) {
+  const doc = await load(bytes);
+  const pages = doc.getPages();
+  const pageIndex = (ref) => pages.findIndex((p) => p.ref === ref || (ref && p.ref.tag === ref.tag));
+  const figs = [];
+  walkStructElems(doc, (dict) => {
+    if (text(dict.get(PDFName.of('S'))) !== '/Figure') return;
+    const pg = dict.get(PDFName.of('Pg'));
+    const mcids = new Set();
+    let page = pg ? pageIndex(pg) : -1;
+    const k = dict.get(PDFName.of('K'));
+    for (const kid of k instanceof PDFArray ? k.asArray() : k != null ? [k] : []) {
+      const v = doc.context.lookup(kid);
+      if (v instanceof PDFNumber) mcids.add(v.asNumber());
+      else if (v instanceof PDFDict && text(v.get(PDFName.of('Type'))) === '/MCR') {
+        const id = v.get(PDFName.of('MCID'));
+        if (id instanceof PDFNumber) mcids.add(id.asNumber());
+        const p = v.get(PDFName.of('Pg'));
+        if (page < 0 && p) page = pageIndex(p);
+      }
+    }
+    figs.push({ index: figs.length, page, mcids });
+  });
+
+  const boxes = new Map();          // page → Map(mcid → [x1,y1,x2,y2])
+  const boxesOn = (pi) => {
+    if (boxes.has(pi)) return boxes.get(pi);
+    const found = new Map();
+    const { content } = pageContent(doc, pages[pi]);
+    const mul = (m, n) => [m[0] * n[0] + m[1] * n[2], m[0] * n[1] + m[1] * n[3], m[2] * n[0] + m[3] * n[2], m[2] * n[1] + m[3] * n[3], m[4] * n[0] + m[5] * n[2] + n[4], m[4] * n[1] + m[5] * n[3] + n[5]];
+    let ctm = [1, 0, 0, 1, 0, 0];
+    const stack = [], marks = [];      // marks: MCID (or null) of each open BDC/BMC
+    let operands = [];
+    const grow = (mcid) => {
+      const pts = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) => [x * ctm[0] + y * ctm[2] + ctm[4], x * ctm[1] + y * ctm[3] + ctm[5]]);
+      const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+      const r = found.get(mcid);
+      const nb = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+      found.set(mcid, r ? [Math.min(r[0], nb[0]), Math.min(r[1], nb[1]), Math.max(r[2], nb[2]), Math.max(r[3], nb[3])] : nb);
+    };
+    for (const t of tokenize(content)) {
+      if (t.type !== 'operator' && t.type !== 'inlineImage') { operands.push(t); continue; }
+      const op = t.type === 'inlineImage' ? 'BI' : t.value;
+      if (op === 'q') stack.push(ctm);
+      else if (op === 'Q') ctm = stack.pop() || ctm;
+      else if (op === 'cm') { const a = operands.map((o) => Number(o.value)); if (a.length === 6 && a.every(Number.isFinite)) ctm = mul(a, ctm); }
+      else if (op === 'BDC') { const m = /\/MCID\s+(\d+)/.exec(operands[1]?.value || ''); marks.push(m ? Number(m[1]) : null); }
+      else if (op === 'BMC') marks.push(null);
+      else if (op === 'EMC') marks.pop();
+      else if (op === 'Do' || op === 'BI') {
+        const mcid = [...marks].reverse().find((m) => m != null);
+        if (mcid != null) grow(mcid);
+      }
+      operands = [];
+    }
+    boxes.set(pi, found);
+    return found;
+  };
+
+  return figs.map((f) => {
+    if (f.page < 0 || !f.mcids.size) return { index: f.index, page: null, rect: null };
+    const found = boxesOn(f.page);
+    let rect = null;
+    for (const id of f.mcids) {
+      const r = found.get(id);
+      if (r) rect = rect ? [Math.min(rect[0], r[0]), Math.min(rect[1], r[1]), Math.max(rect[2], r[2]), Math.max(rect[3], r[3])] : r;
+    }
+    return { index: f.index, page: rect ? f.page + 1 : null, rect };
+  });
+}
+
 /** Set alternative text on figures by their position in the structure tree. */
 export async function setFigureAlts(bytes, alts /* { [index]: string } */) {
   const doc = await load(bytes);

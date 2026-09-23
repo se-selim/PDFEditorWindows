@@ -74,7 +74,7 @@ for (const [cp, [code, name]] of Object.entries(Encodings.WinAnsi.unicodeMapping
 // StandardEncoding differs from WinAnsi in the printable ASCII range only here
 const STANDARD_OVERRIDES = new Map([[0x27, ['’', 'quoteright']], [0x60, ['‘', 'quoteleft']]]);
 
-function glyphNameToUnicode(name) {
+export function glyphNameToUnicode(name) {
   if (WIN.nameToUni.has(name)) return WIN.nameToUni.get(name);
   let m = /^uni([0-9A-Fa-f]{4})$/.exec(name);
   if (m) return String.fromCharCode(parseInt(m[1], 16));

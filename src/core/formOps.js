@@ -18,7 +18,7 @@ import {
   PDFTextField, PDFCheckBox, PDFRadioGroup, PDFDropdown, PDFOptionList, PDFButton, PDFSignature,
 } from 'pdf-lib';
 import { load, save } from './pdfOps.js';
-import { hexToRgb } from './util.js';
+import { hexToRgb, rgbToHex } from './util.js';
 
 export const FIELD_TYPES = [
   ['text', 'Text Field', 'TextCursorInput'],
@@ -151,10 +151,11 @@ export async function applyFieldSpecs(doc, specs) {
         if (spec.comb && spec.maxLength) f.enableCombing();
         if (spec.maxLength) f.setMaxLength(Number(spec.maxLength));
         if (spec.align) f.setAlignment(ALIGN[spec.align] ?? 0);
-        if (spec.fontSize) f.setFontSize(Number(spec.fontSize));
         if (spec.defaultValue) f.setText(String(spec.defaultValue));
         applyCommon(f, spec);
         f.addToPage(page, placement(spec));
+        // the size lives in /DA, which only exists once the field has a widget
+        if (spec.fontSize) f.setFontSize(Number(spec.fontSize));
       } else if (spec.fieldType === 'checkbox') {
         const f = form.createCheckBox(name);
         applyCommon(f, spec);
@@ -164,9 +165,9 @@ export async function applyFieldSpecs(doc, specs) {
         const f = form.createDropdown(name);
         f.addOptions(spec.options?.length ? spec.options : ['Option 1', 'Option 2']);
         if (spec.editable) f.enableEditing();
-        if (spec.fontSize) f.setFontSize(Number(spec.fontSize));
         applyCommon(f, spec);
         f.addToPage(page, placement(spec));
+        if (spec.fontSize) f.setFontSize(Number(spec.fontSize));
         if (spec.defaultValue) { try { f.select(String(spec.defaultValue)); } catch { /* not an option */ } }
       } else if (spec.fieldType === 'list') {
         const f = form.createOptionList(name);
@@ -183,6 +184,8 @@ export async function applyFieldSpecs(doc, specs) {
       existing.add(name);
       created++;
     } catch (e) {
+      // never leave a half-built field behind
+      try { form.removeField(form.getField(name)); } catch { /* it was never created */ }
       skipped.push({ name, reason: e.message });
     }
   }
@@ -246,6 +249,7 @@ export async function listFieldsDetailed(bytes) {
     });
     let tooltip = '';
     try { tooltip = f.acroField.dict.lookupMaybe(PDFName.of('TU'), PDFString, PDFHexString)?.decodeText() || ''; } catch { /* optional */ }
+    const text = f instanceof PDFTextField;
     return {
       name: f.getName(),
       type: typeOf(f),
@@ -253,6 +257,12 @@ export async function listFieldsDetailed(bytes) {
       readOnly: f.isReadOnly?.() || false,
       tooltip,
       options: f.getOptions?.() || [],
+      appearance: readAppearance(f, widgets[0]),
+      ...(text ? {
+        multiline: f.isMultiline(),
+        maxLength: f.getMaxLength() ?? null,
+        align: ['left', 'center', 'right'][f.getAlignment?.() ?? 0] || 'left',
+      } : {}),
       widgets: places,
       page: places[0]?.page ?? 1,
       rect: places[0]?.rect ?? null,
@@ -280,11 +290,98 @@ export async function renameFormField(bytes, oldName, newName) {
   return save(doc);
 }
 
+// ── appearance ─────────────────────────────────────────────────────────────
+// Border and background live on each widget (/MK /BC, /MK /BG, /BS /W); text
+// size and colour live in the default appearance string (/DA), e.g.
+// "/Helv 10 Tf 0 0 1 rg". A size of 0 means "auto-fit".
+
+const colorToHex = (c) => {
+  if (!c?.length) return null;
+  if (c.length === 1) return rgbToHex(c[0], c[0], c[0]);
+  if (c.length === 3) return rgbToHex(c[0], c[1], c[2]);
+  if (c.length === 4) return rgbToHex((1 - c[0]) * (1 - c[3]), (1 - c[1]) * (1 - c[3]), (1 - c[2]) * (1 - c[3]));
+  return null;
+};
+const hexToComponents = (hex) => { const c = hexToRgb(hex); return [c.r, c.g, c.b]; };
+
+/** Parse a default appearance string into { fontSize, textColor }. */
+export function parseDA(da) {
+  const out = { fontSize: null, textColor: null };
+  if (!da) return out;
+  const tf = /(\d*\.?\d+)\s+Tf/.exec(da);
+  if (tf) out.fontSize = Number(tf[1]);
+  let m = /(\d*\.?\d+)\s+(\d*\.?\d+)\s+(\d*\.?\d+)\s+rg/.exec(da);
+  if (m) out.textColor = rgbToHex(Number(m[1]), Number(m[2]), Number(m[3]));
+  else if ((m = /(\d*\.?\d+)\s+g(\s|$)/.exec(da))) out.textColor = rgbToHex(Number(m[1]), Number(m[1]), Number(m[1]));
+  return out;
+}
+
+/** Rewrite the size and/or colour in a default appearance string, keeping the font. */
+export function withDA(da, { fontSize, textColor } = {}) {
+  let s = da || '/Helv 0 Tf 0 g';
+  if (fontSize != null) s = /\d*\.?\d+\s+Tf/.test(s) ? s.replace(/(\/[^\s/]+\s+)\d*\.?\d+(\s+Tf)/, `$1${Number(fontSize)}$2`) : `/Helv ${Number(fontSize)} Tf ${s}`;
+  if (textColor) {
+    const [r, g, b] = hexToComponents(textColor).map((v) => Math.round(v * 1000) / 1000);
+    s = s.replace(/\s*\d*\.?\d+\s+\d*\.?\d+\s+\d*\.?\d+\s+\d*\.?\d+\s+k/g, '').replace(/\s*\d*\.?\d+\s+\d*\.?\d+\s+\d*\.?\d+\s+rg/g, '').replace(/\s*\d*\.?\d+\s+g(?=\s|$)/g, '');
+    s = `${s.trim()} ${r} ${g} ${b} rg`;
+  }
+  return s.trim();
+}
+
+function readAppearance(field, widget) {
+  const out = { borderColor: null, backgroundColor: null, borderWidth: 1, fontSize: null, textColor: null };
+  if (!widget) return out;
+  try {
+    const mk = widget.getAppearanceCharacteristics();
+    out.borderColor = colorToHex(mk?.getBorderColor());
+    out.backgroundColor = colorToHex(mk?.getBackgroundColor());
+  } catch { /* no /MK */ }
+  try { const w = widget.getBorderStyle()?.getWidth(); if (w != null) out.borderWidth = w; } catch { /* no /BS */ }
+  let da;
+  try { da = widget.getDefaultAppearance() || field.acroField.getDefaultAppearance(); } catch { /* no /DA */ }
+  const parsed = parseDA(da);
+  out.fontSize = parsed.fontSize;
+  out.textColor = parsed.textColor;
+  return out;
+}
+
+/**
+ * Apply appearance changes to every widget of a field. `null` for a colour
+ * removes it (transparent); undefined leaves it alone.
+ */
+function applyAppearance(field, a) {
+  const widgets = (() => { try { return field.acroField.getWidgets(); } catch { return []; } })();
+  for (const w of widgets) {
+    if (a.borderColor !== undefined || a.backgroundColor !== undefined) {
+      const mk = w.getOrCreateAppearanceCharacteristics();
+      if (a.borderColor === null) mk.dict.delete(PDFName.of('BC'));
+      else if (a.borderColor) mk.setBorderColor(hexToComponents(a.borderColor));
+      if (a.backgroundColor === null) mk.dict.delete(PDFName.of('BG'));
+      else if (a.backgroundColor) mk.setBackgroundColor(hexToComponents(a.backgroundColor));
+    }
+    if (a.borderWidth != null) w.getOrCreateBorderStyle().setWidth(Number(a.borderWidth));
+    if (a.fontSize != null || a.textColor) {
+      let da;
+      try { da = w.getDefaultAppearance() || field.acroField.getDefaultAppearance(); } catch { /* none yet */ }
+      w.setDefaultAppearance(withDA(da, a));
+    }
+  }
+  if (a.fontSize != null || a.textColor) {
+    let da;
+    try { da = field.acroField.getDefaultAppearance(); } catch { /* none yet */ }
+    try { field.acroField.setDefaultAppearance(withDA(da, a)); } catch { /* field kinds without /DA */ }
+  }
+}
+
 /** Update the properties of an existing field in place. */
 export async function updateFormField(bytes, name, patch) {
   const doc = await load(bytes);
   const form = doc.getForm();
   const field = form.getField(name);
+  if (patch.appearance) {
+    applyAppearance(field, patch.appearance);
+    form.markFieldAsDirty(field.ref);   // so its appearance stream is redrawn
+  }
   if (patch.required != null) patch.required ? field.enableRequired() : field.disableRequired();
   if (patch.readOnly != null) patch.readOnly ? field.enableReadOnly() : field.disableReadOnly();
   if (patch.tooltip != null) field.acroField.dict.set(PDFName.of('TU'), PDFHexString.fromText(patch.tooltip));

@@ -5,8 +5,28 @@ import { useStore, useActive } from '../state/store.js';
 import { pageOp } from '../state/menuActions.js';
 import {
   auditDocument, autoTag, setLanguage, setTitle, setDisplayDocTitle,
-  listFigures, setFigureAlts, SEVERITY,
+  listFigures, setFigureAlts, locateFigures, SEVERITY,
 } from '../core/accessibility.js';
+import { complete } from '../core/ai.js';
+import { ALT_SYSTEM, altTextPrompt, parseAltText } from '../core/aiFeatures.js';
+
+/** The figure's region of the page as a PNG (base64), at most ~1024 px on its long side. */
+async function figureImage(pdf, loc) {
+  const { renderPageToCanvas, pageText } = await import('../core/pdfEngine.js');
+  const page = await pdf.getPage(loc.page);
+  const [x1, y1, x2, y2] = loc.rect;
+  const scale = Math.max(1, Math.min(3, 1024 / Math.max(1, x2 - x1, y2 - y1)));
+  const { canvas, viewport } = await renderPageToCanvas(page, { scale, annotations: false });
+  const [a, b] = viewport.convertToViewportPoint(x1, y1);
+  const [c, d] = viewport.convertToViewportPoint(x2, y2);
+  const left = Math.max(0, Math.floor(Math.min(a, c))), top = Math.max(0, Math.floor(Math.min(b, d)));
+  const w = Math.min(canvas.width - left, Math.ceil(Math.abs(c - a))), h = Math.min(canvas.height - top, Math.ceil(Math.abs(d - b)));
+  if (w < 4 || h < 4) throw new Error('This figure is too small to describe.');
+  const crop = document.createElement('canvas');
+  crop.width = w; crop.height = h;
+  crop.getContext('2d').drawImage(canvas, left, top, w, h, 0, 0, w, h);
+  return { data: crop.toDataURL('image/png').split(',')[1], context: await pageText(page) };
+}
 import { listFieldsDetailed, setTabOrder } from '../core/formOps.js';
 import { stripExt } from './common.js';
 
@@ -38,6 +58,10 @@ function CheckRow({ check, onFix, busy }) {
 export default function AccessibilitySheet() {
   const tab = useActive();
   const { closeSheet, toast, busy, openSheet, replaceBytes } = useStore();
+  const ai = useStore((s) => s.settings.ai);
+  const [locations, setLocations] = useState([]);
+  const [suggesting, setSuggesting] = useState(new Set());
+  const [decorative, setDecorative] = useState(new Set());
 
   const [report, setReport] = useState(null);
   const [figures, setFigures] = useState([]);
@@ -49,9 +73,10 @@ export default function AccessibilitySheet() {
   const run = useCallback(async () => {
     if (!tab?.bytes) return;
     try {
-      const [r, f] = await Promise.all([auditDocument(tab.bytes, { pdf: tab.pdf }), listFigures(tab.bytes)]);
+      const [r, f, locs] = await Promise.all([auditDocument(tab.bytes, { pdf: tab.pdf }), listFigures(tab.bytes), locateFigures(tab.bytes).catch(() => [])]);
       setReport(r);
       setFigures(f);
+      setLocations(locs);
       setAlts(Object.fromEntries(f.map((x) => [x.index, x.alt])));
       if (!title) setTitleText(stripExt(tab.name || 'Document'));
     } catch (e) { toast(`Could not check this document: ${e.message}`, { error: true }); }
@@ -110,6 +135,29 @@ export default function AccessibilitySheet() {
     return undefined;
   };
 
+  /** Describe figures with the AI provider; results only fill the fields for review. */
+  const suggest = (indexes) => useStore.getState().requirePro('aiTools', async () => {
+    const ready = await window.pdfEditor.secretHas(`ai:${ai.provider}`).catch(() => false);
+    if (!ready && ai.provider !== 'ollama' && !(ai.provider === 'custom' && !ai.customRequiresKey)) { openSheet('aiSettings'); return; }
+    let failed = 0;
+    for (const i of indexes) {
+      const loc = locations[i];
+      if (!loc?.rect) { failed++; continue; }
+      setSuggesting((s) => new Set(s).add(i));
+      try {
+        const { data, context } = await figureImage(tab.pdf, loc);
+        const reply = await complete(ai, ALT_SYSTEM, [{ role: 'user', content: [{ type: 'image', mediaType: 'image/png', data }, { type: 'text', text: altTextPrompt(context) }] }], 1024);
+        const { alt, decorative: deco } = parseAltText(reply);
+        setAlts((a) => ({ ...a, [i]: alt }));
+        setDecorative((d) => { const n = new Set(d); if (deco) n.add(i); else n.delete(i); return n; });
+      } catch (e) {
+        failed++;
+        toast(`Figure ${i + 1}: ${e.message}`, { error: true, ms: 6000 });
+      } finally { setSuggesting((s) => { const n = new Set(s); n.delete(i); return n; }); }
+    }
+    if (!failed && indexes.length > 1) toast('Suggestions filled in — review them, then save.', { icon: 'check' });
+  });
+
   const saveAlts = async () => {
     await apply('Set alternative text', async (b) => (await setFigureAlts(b, alts)).bytes);
   };
@@ -163,10 +211,22 @@ export default function AccessibilitySheet() {
             Describe what each image conveys. If an image is purely decorative, leave it empty and mark it
             as an artifact in a full remediation pass.
           </Callout>
+          <div className="row">
+            <Button size="sm" icon="Sparkles" disabled={working || suggesting.size > 0 || !figures.some((f) => !alts[f.index] && locations[f.index]?.rect)}
+              onClick={() => suggest(figures.filter((f) => !alts[f.index] && locations[f.index]?.rect).map((f) => f.index))}>
+              Suggest all missing with AI
+            </Button>
+            <small className="muted">Each figure's image and its page text are sent to {ai.provider}. Suggestions fill the fields; nothing is saved until you do.</small>
+          </div>
           {figures.map((f) => (
-            <Field key={f.index} label={`Figure ${f.index + 1}${f.hasAlt ? '' : ' — no description'}`}>
-              <TextArea rows={2} value={alts[f.index] ?? ''} placeholder="e.g. Bar chart showing revenue rising from 2024 to 2026"
-                onChange={(e) => setAlts((a) => ({ ...a, [f.index]: e.target.value }))} />
+            <Field key={f.index} label={`Figure ${f.index + 1}${locations[f.index]?.page ? ` (page ${locations[f.index].page})` : ''}${f.hasAlt ? '' : ' — no description'}${decorative.has(f.index) ? ' — looks decorative' : ''}`}>
+              <div className="alt-row">
+                <TextArea rows={2} value={alts[f.index] ?? ''} placeholder="e.g. Bar chart showing revenue rising from 2024 to 2026"
+                  onChange={(e) => setAlts((a) => ({ ...a, [f.index]: e.target.value }))} />
+                <Button size="sm" icon="Sparkles" loading={suggesting.has(f.index)} disabled={!locations[f.index]?.rect || working}
+                  title={locations[f.index]?.rect ? 'Describe this figure with AI' : 'This figure could not be located on its page'}
+                  onClick={() => suggest([f.index])}>Suggest</Button>
+              </div>
             </Field>
           ))}
           <Button icon="Check" onClick={saveAlts} disabled={working}>Save alternative text</Button>

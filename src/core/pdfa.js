@@ -3,13 +3,14 @@
 //
 // Conversion here fixes everything that is a matter of document structure —
 // output intent, XMP identification, file ID, scripts, attachments, annotation
-// flags, forbidden form features. It cannot embed a font the file does not
-// contain, so those, and anything else structural repair cannot reach, come
-// back as blockers from a PDF/A preflight of the result rather than being
-// papered over.
+// flags, forbidden form features — and embeds metric-compatible replacements
+// for the 14 standard fonts when the file uses them without embedding. Any
+// other missing font, and anything else repair cannot reach, comes back as a
+// blocker from a PDF/A preflight of the result rather than being papered over.
 import { PDFName, PDFDict, PDFArray, PDFNumber, PDFHexString, PDFString } from 'pdf-lib';
 import { load, save } from './pdfOps.js';
 import { inventory, judge, STATUS } from './preflight.js';
+import { embedStandardFonts } from './fontEmbed.js';
 
 // ── an sRGB ICC profile, built rather than shipped ──────────────────────────
 
@@ -168,7 +169,7 @@ export function setXmp(doc, xmp) {
  * blocker list means the output is NOT conforming, whatever it declares; the
  * UI must say so.
  */
-export async function convertToPdfA(bytes, { part = 2, title, author } = {}) {
+export async function convertToPdfA(bytes, { part = 2, title, author, loadFont } = {}) {
   if (![2, 3].includes(part)) throw new Error('Choose PDF/A-2 or PDF/A-3.');
   const doc = await load(bytes);
   const ctx = doc.context;
@@ -230,6 +231,13 @@ export async function convertToPdfA(bytes, { part = 2, title, author } = {}) {
   if (pageActions) note(`Removed ${pageActions} script or automatic action${pageActions === 1 ? '' : 's'} on pages, links or fields.`);
   if (flagFixes) note(`Set ${flagFixes} annotation${flagFixes === 1 ? '' : 's'} to print and be visible.`);
   if (droppedAnnots) note(`Removed ${droppedAnnots} multimedia or attachment annotation${droppedAnnots === 1 ? '' : 's'} PDF/A does not allow.`);
+
+  // fonts the file names but does not carry
+  const fonts = await embedStandardFonts(doc, loadFont ? { loadFont } : {});
+  if (fonts.embedded.length) {
+    const names = [...new Set(fonts.embedded.map((f) => `${f.from} → ${f.to}`))];
+    note(`Embedded ${fonts.embedded.length} standard font${fonts.embedded.length === 1 ? '' : 's'} with metric-compatible replacements (${names.join(', ')}).`);
+  }
 
   addOutputIntent(doc);
   note('Added an sRGB output intent so device colours have a defined meaning.');

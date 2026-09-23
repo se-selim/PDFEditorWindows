@@ -5,7 +5,7 @@
 const { ipcMain } = require('electron');
 
 const PROVIDERS = {
-  anthropic:    { name: 'Anthropic (Claude)', short: 'Claude',   wire: 'anthropic', key: true,  endpoint: 'https://api.anthropic.com/v1/messages',                          placeholder: 'sk-ant-…',              console: 'https://console.anthropic.com/settings/keys', models: ['claude-opus-4-8', 'claude-sonnet-5', 'claude-haiku-4-5'] },
+  anthropic:    { name: 'Anthropic (Claude)', short: 'Claude',   wire: 'anthropic', key: true,  endpoint: 'https://api.anthropic.com/v1/messages',                          placeholder: 'sk-ant-…',              console: 'https://console.anthropic.com/settings/keys', models: ['claude-opus-5', 'claude-sonnet-5', 'claude-haiku-4-5', 'claude-fable-5-1', 'claude-opus-4-8'] },
   openai:       { name: 'OpenAI',             short: 'OpenAI',   wire: 'openai',    key: true,  endpoint: 'https://api.openai.com/v1/chat/completions',                       placeholder: 'sk-…',                  console: 'https://platform.openai.com/api-keys',      models: ['gpt-5.1', 'gpt-5', 'gpt-4.1-mini'] },
   gemini:       { name: 'Google Gemini',      short: 'Gemini',   wire: 'gemini',    key: true,  endpoint: 'https://generativelanguage.googleapis.com/v1beta/models',          placeholder: 'AIza…',                 console: 'https://aistudio.google.com/apikey',        models: ['gemini-2.5-pro', 'gemini-2.5-flash'] },
   xai:          { name: 'xAI (Grok)',         short: 'Grok',     wire: 'openai',    key: true,  endpoint: 'https://api.x.ai/v1/chat/completions',                             placeholder: 'xai-…',                 console: 'https://console.x.ai',                      models: ['grok-4', 'grok-3-mini'] },
@@ -77,23 +77,37 @@ async function complete(req) {
   const messages = req.messages || [];
   const maxTokens = req.maxTokens || 8192;
 
+  // A message's content is either a string or a list of parts:
+  // { type: 'text', text } and { type: 'image', mediaType, data (base64) }.
+  const parts = (content) => (typeof content === 'string' ? [{ type: 'text', text: content }] : content || []);
+  const hasImages = messages.some((m) => parts(m.content).some((x) => x.type === 'image'));
+
   if (provider.wire === 'anthropic') {
     headers['x-api-key'] = apiKey;
     headers['anthropic-version'] = '2023-06-01';
-    body = { model: req.model, max_tokens: maxTokens, system, messages: messages.map((m) => ({ role: m.role, content: m.content })) };
+    const content = (c) => (typeof c === 'string' ? c : parts(c).map((x) => (x.type === 'image'
+      ? { type: 'image', source: { type: 'base64', media_type: x.mediaType, data: x.data } }
+      : { type: 'text', text: x.text })));
+    body = { model: req.model, max_tokens: maxTokens, system, messages: messages.map((m) => ({ role: m.role, content: content(m.content) })) };
   } else if (provider.wire === 'gemini') {
     url = `${provider.endpoint}/${encodeURIComponent(req.model)}:generateContent`;
     headers['x-goog-api-key'] = apiKey;
     body = {
       systemInstruction: { parts: [{ text: system }] },
-      contents: messages.map((m) => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.content }] })),
+      contents: messages.map((m) => ({
+        role: m.role === 'user' ? 'user' : 'model',
+        parts: parts(m.content).map((x) => (x.type === 'image' ? { inline_data: { mime_type: x.mediaType, data: x.data } } : { text: x.text })),
+      })),
       generationConfig: { maxOutputTokens: maxTokens },
     };
   } else {
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    const content = (c) => (typeof c === 'string' ? c : parts(c).map((x) => (x.type === 'image'
+      ? { type: 'image_url', image_url: { url: `data:${x.mediaType};base64,${x.data}` } }
+      : { type: 'text', text: x.text })));
     // No max_tokens: newer OpenAI models need max_completion_tokens while most
     // clones only accept max_tokens. Sending the wrong one is a hard 400.
-    body = { model: req.model, messages: [{ role: 'system', content: system }, ...messages.map((m) => ({ role: m.role, content: m.content }))] };
+    body = { model: req.model, messages: [{ role: 'system', content: system }, ...messages.map((m) => ({ role: m.role, content: content(m.content) }))] };
   }
 
   const controller = new AbortController();
@@ -109,8 +123,15 @@ async function complete(req) {
 
   let json = null;
   try { json = JSON.parse(text); } catch {}
-  if (!res.ok) throw new Error(statusMessage(res.status, provider.short, extractError(json)));
+  if (!res.ok) {
+    const detail = extractError(json);
+    if (hasImages && res.status === 400 && /image|vision|multimodal|content type/i.test(detail || '')) {
+      throw new Error(`${req.model} cannot read images. Choose a vision-capable model in AI settings.`);
+    }
+    throw new Error(statusMessage(res.status, provider.short, detail));
+  }
   if (!json) throw new Error("Could not parse the model's response.");
+  if (provider.wire === 'anthropic' && json.stop_reason === 'refusal') throw new Error(`${provider.short} declined this request.`);
 
   let out = '';
   if (provider.wire === 'anthropic') out = (json.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');

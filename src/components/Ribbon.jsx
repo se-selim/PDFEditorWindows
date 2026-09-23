@@ -109,11 +109,11 @@ function HomeTab() {
     <Group title="View">
       <Item icon="RotateCcw" label={'Rotate\nLeft'} onClick={() => pageOp('Rotate left', (b) => ops.rotatePages(b, [tab.page - 1], -90))} disabled={!has} />
       <Item icon="RotateCw" label={'Rotate\nRight'} onClick={() => pageOp('Rotate right', (b) => ops.rotatePages(b, [tab.page - 1], 90))} disabled={!has} />
-      <Column>
-        {[['single', 'Single Page', 'File'], ['continuous', 'Continuous', 'FileText'], ['two', 'Two Pages', 'BookOpen'], ['twoContinuous', 'Two Continuous', 'BookOpenText']].map(([m, l, i]) => (
-          <Small key={m} icon={i} label={l} active={tab?.displayMode === m} onClick={() => s.setDisplayMode(m)} disabled={!has} />
-        ))}
-      </Column>
+      {[[['single', 'Single Page', 'File'], ['continuous', 'Continuous', 'FileText']], [['two', 'Two Pages', 'BookOpen'], ['twoContinuous', 'Two Continuous', 'BookOpenText']]].map((col, k) => (
+        <Column key={k}>
+          {col.map(([m, l, i]) => <Small key={m} icon={i} label={l} active={tab?.displayMode === m} onClick={() => s.setDisplayMode(m)} disabled={!has} />)}
+        </Column>
+      ))}
     </Group>
     <Group title="Navigate">
       <Item icon="ChevronsLeft" label={'First\nPage'} onClick={s.firstPage} disabled={!has} />
@@ -252,6 +252,8 @@ function DocumentTab() {
       <Column>
         <Small icon="ArrowUp" label="Move Up" onClick={() => pageOp('Move page up', (b) => ops.movePage(b, tab.page - 1, tab.page - 2), { page: tab.page - 1 })} disabled={!has || tab.page <= 1} />
         <Small icon="ArrowDown" label="Move Down" onClick={() => pageOp('Move page down', (b) => ops.movePage(b, tab.page - 1, tab.page), { page: tab.page + 1 })} disabled={!has || tab.page >= tab?.numPages} />
+      </Column>
+      <Column>
         <Small icon="RefreshCw" label="Rotate All" onClick={() => pageOp('Rotate all pages', (b) => ops.rotatePages(b, [...Array(tab.numPages).keys()], 90))} disabled={!has} />
         <Small icon="ListOrdered" label="Page Labels" onClick={launch('pageLabels')} disabled={!has} />
       </Column>

@@ -36,9 +36,44 @@ function StatusRow({ ok, warn, children }) {
   return <div className={`sig-status ${cls}`}><Icon name={icon} size={14} />{children}</div>;
 }
 
-function SignatureCard({ s }) {
+const REVOCATION_TEXT = {
+  good: 'Not revoked — confirmed online by the certificate authority',
+  revoked: 'A certificate in the chain was REVOKED before this signature was made',
+  revokedLater: 'A certificate was revoked after this document was signed',
+  incomplete: 'Revocation could not be fully confirmed',
+};
+
+function RevocationCheck({ bytes, index }) {
+  const [state, setState] = useState(null);   // null | 'checking' | result
+  const run = async () => {
+    setState('checking');
+    try { setState(await api().signRevocation(bytes, index)); }
+    catch (e) { setState({ status: 'incomplete', checks: [{ name: 'Check', status: 'error', detail: String(e.message || e).replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '') }] }); }
+  };
+  if (!state || state === 'checking') {
+    return (
+      <div className="sig-revoke">
+        <Button size="sm" icon="Globe" onClick={run} loading={state === 'checking'}>Check revocation online</Button>
+        <small>Asks the certificate authority’s server whether the certificate was revoked. That server learns which certificate is being checked.</small>
+      </div>
+    );
+  }
+  return (
+    <>
+      <StatusRow ok={state.status === 'good'} warn={state.status === 'incomplete' || state.status === 'revokedLater'}>{REVOCATION_TEXT[state.status] || state.status}</StatusRow>
+      <ul className="sig-checks">
+        {state.checks.map((c, i) => (
+          <li key={i}><b>{c.name}</b>: {c.status}{c.revokedAt ? ` on ${fmtDate(c.revokedAt)}` : ''}{c.detail ? ` — ${c.detail}` : ''}</li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function SignatureCard({ s, bytes }) {
   const cert = s.certificate;
-  const trusted = s.documentUnmodified && s.signatureValid && s.coversWholeDocument;
+  const trust = s.trust;
+  const trusted = s.documentUnmodified && s.signatureValid && s.coversWholeDocument && trust?.status === 'trusted';
   return (
     <div className="sig-card">
       <div className="sig-card-head">
@@ -54,8 +89,15 @@ function SignatureCard({ s }) {
         {s.coversWholeDocument ? 'Signature covers the whole file' : `Signature covers only ${s.bytesSigned} of ${s.bytesTotal} bytes — content was added afterwards`}
       </StatusRow>
       {cert && <StatusRow ok={!s.certExpiredAtCheck} warn={s.certExpiredAtCheck}>
-        {s.certExpiredAtCheck ? 'Certificate had expired' : 'Certificate was within its validity period'} ({fmtDate(cert.validFrom)} → {fmtDate(cert.validTo)})
+        {s.certExpiredAtCheck ? 'Certificate has expired since' : 'Certificate is within its validity period'} ({fmtDate(cert.validFrom)} → {fmtDate(cert.validTo)})
       </StatusRow>}
+      {trust && <StatusRow ok={trust.status === 'trusted'} warn={trust.status !== 'trusted'}>
+        {trust.status === 'trusted' ? 'Signer’s identity is vouched for by a trusted authority' : 'Signer’s identity is not verified'} — {trust.reason}
+      </StatusRow>}
+      {trust?.chain?.length > 1 && (
+        <ol className="sig-chain">{trust.chain.map((c, i) => <li key={i}>{c.commonName}{i === trust.chain.length - 1 && trust.anchor ? ' (trusted root)' : ''}</li>)}</ol>
+      )}
+      {trust?.chain?.length > 1 && <RevocationCheck bytes={bytes} index={s.index} />}
       {cert && <dl className="sig-meta">
         <dt>Subject</dt><dd>{cert.subject}</dd>
         <dt>Issuer</dt><dd>{cert.issuer}{cert.selfSigned ? ' (self-signed)' : ''}</dd>
@@ -253,9 +295,9 @@ export default function DigitalSignSheet({ mode: initialMode = 'sign' }) {
       </> : <>
         {checking && sigs === null && <Empty icon="Loader2" title="Checking signatures…" />}
         {sigs !== null && sigs.length === 0 && <Empty icon="ShieldOff" title="This document is not signed" hint="Digital signatures added by any application would be listed and verified here." />}
-        {sigs?.map((s) => <SignatureCard key={s.index} s={s} />)}
+        {sigs?.map((s) => <SignatureCard key={s.index} s={s} bytes={tab.bytes} />)}
         {sigs?.length > 0 && <Callout kind="info">
-          Integrity and cryptographic validity are checked locally. Trust is not: the signer’s certificate chain is not validated against a trusted root store, and revocation (CRL/OCSP) and timestamp tokens are not checked.
+          Integrity, cryptographic validity and the certificate chain are checked on this computer, against the Windows certificate store and the standard public roots. The signing time is the one the signer claims; timestamp tokens are not validated.
         </Callout>}
       </>}
     </Modal>

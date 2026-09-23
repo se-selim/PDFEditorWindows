@@ -9,6 +9,7 @@ import path from 'node:path';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { generateKeyPairSync, X509Certificate } from 'node:crypto';
 
 const require = Module.createRequire(import.meta.url);
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -158,5 +159,164 @@ test('an invisible signature still verifies', async () => {
 
 test('the main process bundle exposes the same API', { skip: !existsSync(path.join(root, 'electron', 'vendor', 'signing.cjs')) && 'run `npm run assets` first' }, () => {
   const bundled = require(path.join(root, 'electron', 'vendor', 'signing.cjs'));
-  assert.deepEqual(Object.keys(bundled).sort(), ['certInfo', 'signPdf', 'verify']);
+  assert.deepEqual(Object.keys(bundled).sort(), Object.keys(signing).sort());
+  assert.ok(['certInfo', 'signPdf', 'verify', 'checkSignatureRevocation'].every((k) => typeof bundled[k] === 'function'));
+});
+
+// ── trust chain and revocation ────────────────────────────────────────────────
+
+const rsaPair = () => {
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  return {
+    privateKey: forge.pki.privateKeyFromPem(privateKey.export({ type: 'pkcs1', format: 'pem' })),
+    publicKey: forge.pki.publicKeyFromPem(publicKey.export({ type: 'spki', format: 'pem' })),
+  };
+};
+
+/** AuthorityInfoAccess pointing at an OCSP URL, as raw extension DER. */
+const aiaOcsp = (url) => forge.asn1.toDer(forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.SEQUENCE, true, [
+  forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.SEQUENCE, true, [
+    forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.OID, false, forge.asn1.oidToDer('1.3.6.1.5.5.7.48.1').getBytes()),
+    forge.asn1.create(forge.asn1.Class.CONTEXT_SPECIFIC, 6, false, url),
+  ]),
+])).getBytes();
+
+function issue({ cn, keys, issuerCert, issuerKey, ca = false, serial, from, to, ocsp }) {
+  const cert = forge.pki.createCertificate();
+  cert.publicKey = keys.publicKey;
+  cert.serialNumber = serial;
+  const day = 86400000;
+  cert.validity.notBefore = from || new Date(Date.now() - day);
+  cert.validity.notAfter = to || new Date(Date.now() + 365 * day);
+  const subject = [{ name: 'commonName', value: cn }, { name: 'organizationName', value: 'Test PKI' }];
+  cert.setSubject(subject);
+  cert.setIssuer(issuerCert ? issuerCert.subject.attributes : subject);
+  const ext = [
+    { name: 'basicConstraints', cA: ca, critical: true },
+    { name: 'keyUsage', keyCertSign: ca, cRLSign: ca, digitalSignature: true, critical: true },
+    { name: 'subjectKeyIdentifier' },
+  ];
+  if (issuerCert) ext.push({ name: 'authorityKeyIdentifier', keyIdentifier: issuerCert.generateSubjectKeyIdentifier().getBytes() });
+  if (ocsp) ext.push({ id: '1.3.6.1.5.5.7.1.1', value: aiaOcsp(ocsp) });
+  cert.setExtensions(ext);
+  cert.sign(issuerKey || keys.privateKey, forge.md.sha256.create());
+  return cert;
+}
+
+let pki = null;
+function testPki() {
+  if (pki) return pki;
+  const rootKeys = rsaPair(), interKeys = rsaPair(), leafKeys = rsaPair();
+  const root = issue({ cn: 'Test Root CA', keys: rootKeys, ca: true, serial: '0a' });
+  const inter = issue({ cn: 'Test Issuing CA', keys: interKeys, issuerCert: root, issuerKey: rootKeys.privateKey, ca: true, serial: '0b', ocsp: 'http://ocsp.test/root' });
+  const leaf = issue({ cn: 'Grace Hopper', keys: leafKeys, issuerCert: inter, issuerKey: interKeys.privateKey, serial: '0c', ocsp: 'http://ocsp.test/inter' });
+  const p12 = Buffer.from(forge.asn1.toDer(forge.pkcs12.toPkcs12Asn1(leafKeys.privateKey, [leaf, inter], PASS, { algorithm: '3des' })).getBytes(), 'binary');
+  const x = (c) => new X509Certificate(Buffer.from(forge.asn1.toDer(forge.pki.certificateToAsn1(c)).getBytes(), 'binary'));
+  pki = { root, inter, leaf, rootKeys, interKeys, p12, rootX: x(root) };
+  return pki;
+}
+
+test('a signature from a trusted chain is reported as trusted, with the whole chain', async () => {
+  const { p12, rootX } = testPki();
+  const signed = await signing.signPdf(await samplePdf(), { p12Bytes: p12, passphrase: PASS });
+  const [sig] = signing.verify(signed, { anchors: [rootX] });
+  assert.equal(sig.signatureValid, true);
+  assert.equal(sig.trust.status, 'trusted', sig.trust.reason);
+  assert.deepEqual(sig.trust.chain.map((c) => c.commonName), ['Grace Hopper', 'Test Issuing CA', 'Test Root CA']);
+  assert.equal(sig.trust.anchor, 'Test Root CA');
+});
+
+test('the same signature is untrusted when its root is not trusted', async () => {
+  const { p12 } = testPki();
+  const signed = await signing.signPdf(await samplePdf(), { p12Bytes: p12, passphrase: PASS });
+  const [sig] = signing.verify(signed, { anchors: [] });
+  assert.equal(sig.signatureValid, true, 'still cryptographically valid');
+  assert.equal(sig.trust.status, 'untrusted');
+  assert.match(sig.trust.reason, /Test Root CA/);
+});
+
+test('a self-signed certificate is not trusted by the system roots', async () => {
+  const signed = await signing.signPdf(await samplePdf(), { p12Bytes: testP12(), passphrase: PASS });
+  const [sig] = signing.verify(signed);
+  assert.equal(sig.trust.status, 'untrusted');
+  assert.match(sig.trust.reason, /self-signed/);
+});
+
+test('a certificate outside its validity at the claimed signing time is untrusted', async () => {
+  const { p12, rootX } = testPki();
+  const signed = await signing.signPdf(await samplePdf(), { p12Bytes: p12, passphrase: PASS, signingTime: new Date(Date.now() + 2 * 365 * 86400000) });
+  const [sig] = signing.verify(signed, { anchors: [rootX] });
+  assert.equal(sig.trust.status, 'untrusted');
+  assert.match(sig.trust.reason, /not valid at the signing time/);
+});
+
+/** An OCSP responder: answers for the serial in the request, signed by `signerKey`. */
+function ocspResponder(statusFor, signerKey) {
+  const A = forge.asn1, C = A.Class, T = A.Type;
+  return async (url, body) => {
+    const req = A.fromDer(forge.util.createBuffer(Buffer.from(body).toString('binary')));
+    const certId = req.value[0].value[0].value[0].value[0];
+    const status = statusFor(url);
+    const now = () => A.create(C.UNIVERSAL, T.GENERALIZEDTIME, false, A.dateToGeneralizedTime(new Date()));
+    const certStatus = status === 'good'
+      ? A.create(C.CONTEXT_SPECIFIC, 0, false, '')
+      : A.create(C.CONTEXT_SPECIFIC, 1, true, [A.create(C.UNIVERSAL, T.GENERALIZEDTIME, false, A.dateToGeneralizedTime(new Date(Date.now() - 3600000)))]);
+    const tbs = A.create(C.UNIVERSAL, T.SEQUENCE, true, [
+      A.create(C.CONTEXT_SPECIFIC, 2, true, [A.create(C.UNIVERSAL, T.OCTETSTRING, false, 'x'.repeat(20))]),
+      now(),
+      A.create(C.UNIVERSAL, T.SEQUENCE, true, [A.create(C.UNIVERSAL, T.SEQUENCE, true, [certId, certStatus, now()])]),
+    ]);
+    const md = forge.md.sha256.create();
+    md.update(A.toDer(tbs).getBytes());
+    const sig = signerKey.sign(md);
+    const basic = A.create(C.UNIVERSAL, T.SEQUENCE, true, [
+      tbs,
+      A.create(C.UNIVERSAL, T.SEQUENCE, true, [
+        A.create(C.UNIVERSAL, T.OID, false, A.oidToDer('1.2.840.113549.1.1.11').getBytes()),
+        A.create(C.UNIVERSAL, T.NULL, false, ''),
+      ]),
+      A.create(C.UNIVERSAL, T.BITSTRING, false, String.fromCharCode(0) + sig),
+    ]);
+    const resp = A.create(C.UNIVERSAL, T.SEQUENCE, true, [
+      A.create(C.UNIVERSAL, T.ENUMERATED, false, String.fromCharCode(0)),
+      A.create(C.CONTEXT_SPECIFIC, 0, true, [A.create(C.UNIVERSAL, T.SEQUENCE, true, [
+        A.create(C.UNIVERSAL, T.OID, false, A.oidToDer('1.3.6.1.5.5.7.48.1.1').getBytes()),
+        A.create(C.UNIVERSAL, T.OCTETSTRING, false, A.toDer(basic).getBytes()),
+      ])]),
+    ]);
+    return Buffer.from(A.toDer(resp).getBytes(), 'binary');
+  };
+}
+
+// each responder signs with the key of the CA that issued the certificate it answers for
+const byIssuer = (statusFor) => {
+  const { rootKeys, interKeys } = testPki();
+  return (url, body) => ocspResponder(statusFor, url.endsWith('/inter') ? interKeys.privateKey : rootKeys.privateKey)(url, body);
+};
+
+test('an online revocation check reports good certificates as good', async () => {
+  const { p12, rootX } = testPki();
+  const signed = await signing.signPdf(await samplePdf(), { p12Bytes: p12, passphrase: PASS });
+  const res = await signing.checkSignatureRevocation(signed, 1, { anchors: [rootX], post: byIssuer(() => 'good') });
+  assert.equal(res.status, 'good', JSON.stringify(res));
+  assert.deepEqual(res.checks.map((c) => [c.name, c.status]), [['Grace Hopper', 'good'], ['Test Issuing CA', 'good']]);
+});
+
+test('a certificate revoked before signing is reported as revoked', async () => {
+  const { p12, rootX } = testPki();
+  const signed = await signing.signPdf(await samplePdf(), { p12Bytes: p12, passphrase: PASS });
+  const res = await signing.checkSignatureRevocation(signed, 1, { anchors: [rootX], post: byIssuer((u) => (u.endsWith('/inter') ? 'revoked' : 'good')) });
+  assert.equal(res.checks[0].status, 'revoked');
+  assert.ok(res.checks[0].revokedAt);
+  assert.equal(res.status, 'revoked');
+});
+
+test('a revocation answer not signed by the issuing CA is rejected', async () => {
+  const { p12, rootX } = testPki();
+  const signed = await signing.signPdf(await samplePdf(), { p12Bytes: p12, passphrase: PASS });
+  const impostor = rsaPair();
+  const res = await signing.checkSignatureRevocation(signed, 1, { anchors: [rootX], post: ocspResponder(() => 'good', impostor.privateKey) });
+  assert.equal(res.checks[0].status, 'error');
+  assert.match(res.checks[0].detail, /not signed by the certificate authority/);
+  assert.notEqual(res.status, 'good');
 });

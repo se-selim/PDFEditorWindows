@@ -80,7 +80,7 @@ function createWindow() {
   win.on('closed', () => { mainWindow = null; });
 
   if (smokeMode) {
-    win.webContents.on('console-message', (_e, level, message, line, source) => { console.log(`[renderer:${level}] ${message} (${source}:${line})`); });
+    win.webContents.on('console-message', (e) => { console.log(`[renderer:${e.level}] ${e.message} (${e.sourceId}:${e.lineNumber})`); });
     win.webContents.on('did-fail-load', (_e, code, desc, url) => { console.log(`[did-fail-load] ${code} ${desc} ${url}`); });
     win.webContents.on('render-process-gone', (_e, details) => { console.log('[render-process-gone]', details.reason); });
     setTimeout(async () => {

@@ -122,8 +122,9 @@ export default function PreflightSheet({ mode: initialMode = 'preflight' }) {
         </Field>
         {!result && <Callout kind="info">
           Conversion adds an sRGB output intent, PDF/A identification and matching metadata, and a file identifier; it
-          removes scripts and anything PDF/A forbids. It cannot embed a font the document does not contain — if any
-          are missing you will be told, and the result will not be conforming.
+          removes scripts and anything PDF/A forbids. Standard fonts used without embedding (Helvetica/Arial, Times,
+          Courier, Symbol) are embedded with free replacements that keep the same character widths. Any other missing
+          font cannot be supplied — you will be told, and the result will not be conforming.
         </Callout>}
         {result && <>
           <Callout kind={result.blockers.length ? 'error' : 'success'}>

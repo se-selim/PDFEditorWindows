@@ -255,3 +255,21 @@ test('the tagged check reports how many elements it found', async () => {
   assert.equal(c.tagged.status, SEVERITY.pass);
   assert.match(c.tagged.detail, /\d+ elements?/);
 });
+
+test('figures are located on their page by following their marked content', async () => {
+  const { locateFigures } = await import('../src/core/accessibility.js');
+  const doc = await PDFDocument.create();
+  const png = await doc.embedPng(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
+  doc.addPage([300, 300]).drawImage(png, { x: 10, y: 20, width: 100, height: 50 });
+  const p2 = doc.addPage([300, 300]);
+  p2.drawText('Caption', { x: 20, y: 250, size: 12, font: await doc.embedFont(StandardFonts.Helvetica) });
+  p2.drawImage(png, { x: 150, y: 100, width: 80, height: 120 });
+  const { bytes } = await autoTag(Buffer.from(await doc.save()));
+  const located = await locateFigures(bytes);
+  assert.equal(located.length, 2);
+  const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 0.01);
+  assert.equal(located[0].page, 1);
+  assert.ok(near(located[0].rect, [10, 20, 110, 70]), JSON.stringify(located[0]));
+  assert.equal(located[1].page, 2);
+  assert.ok(near(located[1].rect, [150, 100, 230, 220]), JSON.stringify(located[1]));
+});

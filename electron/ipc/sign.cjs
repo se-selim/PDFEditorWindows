@@ -31,6 +31,9 @@ function register() {
   });
 
   ipcMain.handle('sign:verify', async (_e, pdfBytes) => signing.verify(Buffer.from(pdfBytes)));
+
+  // Contacts the certificate authority, so it only ever runs when the user asks.
+  ipcMain.handle('sign:revocation', async (_e, pdfBytes, index) => signing.checkSignatureRevocation(Buffer.from(pdfBytes), index));
 }
 
 module.exports = { register };
