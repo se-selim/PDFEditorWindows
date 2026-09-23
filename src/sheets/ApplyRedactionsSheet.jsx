@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import Modal from '../components/Modal.jsx';
-import { Button, Callout, Checkbox, Field, Progress, Select } from '../components/ui.jsx';
+import { Button, Callout, Checkbox, Field, Progress, Radio, Select } from '../components/ui.jsx';
 import { useStore, useActive } from '../state/store.js';
 import { rasterizePage, loadDocument } from '../core/pdfEngine.js';
 import { replacePagesWithImages, addTextLayer, stripMetadata } from '../core/pdfOps.js';
 import { recognizePage } from '../core/ocr.js';
+import { applyContentRedactions } from '../core/redactContent.js';
 
 const QUALITY = [
   [200, 'Draft — 200 dpi'],
@@ -16,6 +17,7 @@ const QUALITY = [
 export default function ApplyRedactionsSheet() {
   const tab = useActive();
   const { closeSheet, toast, busy, replaceBytes, patchTab } = useStore();
+  const [method, setMethod] = useState('remove');
   const [dpi, setDpi] = useState(300);
   const [lossless, setLossless] = useState(true);
   const [reOcr, setReOcr] = useState(false);
@@ -31,14 +33,25 @@ export default function ApplyRedactionsSheet() {
     // redaction marks must never be written as annotations — strip them first
     patchTab(tab.id, { annots: tab.annots.filter((a) => a.type !== 'redact') });
     try {
-      await busy('Applying redactions…', () => replaceBytes(tab.id, async (base) => {
+      let summary = null;
+      await busy('Applying redactions…', () => replaceBytes(tab.id, async (start) => {
+        let base = start;
+        let flatPages = pages;
+        if (method === 'remove') {
+          setProg({ label: 'Removing content under the marked areas…', value: 0 });
+          const r = await applyContentRedactions(base, marks);
+          base = r.bytes;
+          flatPages = r.rasterize.map((x) => x.page);
+          summary = r;
+        }
+        if (!flatPages.length) return sanitize ? stripMetadata(base) : base;
         const pdf = await loadDocument(base, tab.password);
         const out = [];
         const mime = lossless ? 'image/png' : 'image/jpeg';
 
-        for (let i = 0; i < pages.length; i++) {
-          const p = pages[i];
-          setProg({ label: `Rendering page ${p} (${i + 1}/${pages.length})…`, value: i / pages.length });
+        for (let i = 0; i < flatPages.length; i++) {
+          const p = flatPages[i];
+          setProg({ label: `Rendering page ${p} (${i + 1}/${flatPages.length})…`, value: i / flatPages.length });
           const page = await pdf.getPage(p);
           const r = await rasterizePage(pdf, p, { dpi, mime });
           const vp = page.getViewport({ scale: dpi / 72 });
@@ -73,11 +86,11 @@ export default function ApplyRedactionsSheet() {
         // the flattened pages are pictures now; put searchable text back if asked
         if (reOcr) {
           const flat = await loadDocument(bytes);
-          for (let i = 0; i < pages.length; i++) {
-            const p = pages[i];
-            setProg({ label: `Recognising text on page ${p} (${i + 1}/${pages.length})…`, value: i / pages.length });
+          for (let i = 0; i < flatPages.length; i++) {
+            const p = flatPages[i];
+            setProg({ label: `Recognising text on page ${p} (${i + 1}/${flatPages.length})…`, value: i / flatPages.length });
             const rec = await recognizePage(flat, p, {
-              onProgress: (s, v) => setProg({ label: `Page ${p} — ${s}`, value: (i + (v || 0)) / pages.length }),
+              onProgress: (s, v) => setProg({ label: `Page ${p} — ${s}`, value: (i + (v || 0)) / flatPages.length }),
             });
             bytes = await addTextLayer(bytes, p - 1, rec.words, rec.scale, rec.height);
           }
@@ -90,7 +103,9 @@ export default function ApplyRedactionsSheet() {
 
       setProg(null);
       closeSheet();
-      toast(`${marks.length} area${marks.length === 1 ? '' : 's'} permanently redacted on ${pages.length} page${pages.length === 1 ? '' : 's'}`, { icon: 'check' });
+      const flattened = summary?.rasterize || [];
+      toast(`${marks.length} area${marks.length === 1 ? '' : 's'} permanently redacted on ${pages.length} page${pages.length === 1 ? '' : 's'}${
+        method === 'remove' && flattened.length ? ` — page${flattened.length === 1 ? '' : 's'} ${flattened.map((x) => x.page).join(', ')} flattened to an image: ${flattened[0].reason}` : ''}`, { icon: 'check', ms: flattened.length ? 9000 : 4000 });
     } catch (e) {
       setProg(null);
       toast(`Redaction failed: ${e.message}`, { error: true });
@@ -109,11 +124,20 @@ export default function ApplyRedactionsSheet() {
 
       <p><b>{marks.length}</b> marked area{marks.length === 1 ? '' : 's'} on page{pages.length === 1 ? '' : 's'} {pages.join(', ')} will be removed.</p>
 
+      <Radio name="method" value={method} onChange={setMethod} options={[
+        ['remove', 'Remove the content — pages stay sharp and searchable (recommended)'],
+        ['flatten', 'Flatten the pages to images — strongest, but text becomes a picture'],
+      ]} />
+      {method === 'remove' && <Callout kind="info">
+        Text, drawings and images under each area are deleted from the file, not just covered. A page where that cannot be
+        done cleanly — an image only partly under an area, or content inside an embedded drawing — is flattened to an image
+        instead, using the settings below.
+      </Callout>}
       <div className="row">
-        <Field label="Output quality" className="grow"><Select value={dpi} onChange={(v) => setDpi(Number(v))} options={QUALITY} /></Field>
+        <Field label={method === 'remove' ? 'Quality for pages that must be flattened' : 'Output quality'} className="grow"><Select value={dpi} onChange={(v) => setDpi(Number(v))} options={QUALITY} /></Field>
       </div>
       <Checkbox label="Lossless (PNG) — keeps text edges sharp; larger file" checked={lossless} onChange={setLossless} />
-      <Checkbox label="Re-recognise text so the pages stay searchable (slower)" checked={reOcr} onChange={setReOcr} />
+      <Checkbox label="Re-recognise text on flattened pages so they stay searchable (slower)" checked={reOcr} onChange={setReOcr} />
       <Checkbox label="Also strip document metadata" checked={sanitize} onChange={setSanitize} />
 
       {prog && <Progress label={prog.label} value={prog.value} />}

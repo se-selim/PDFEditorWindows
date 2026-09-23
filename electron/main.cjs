@@ -10,6 +10,8 @@ const ai = require('./ipc/ai.cjs');
 const secrets = require('./ipc/secrets.cjs');
 const license = require('./ipc/license.cjs');
 const sign = require('./ipc/sign.cjs');
+const scan = require('./ipc/scan.cjs');
+const shellIntegration = require('./ipc/shellIntegration.cjs');
 const store = require('./ipc/store.cjs');
 const menu = require('./menu.cjs');
 
@@ -31,16 +33,26 @@ if (!gotLock) {
   app.quit();
 } else {
   app.on('second-instance', (_e, argv) => {
-    const paths = pdfPathsFromArgv(argv);
+    const shell = shellIntegration.parseShellArgs(argv);
+    const paths = shell ? [] : pdfPathsFromArgv(argv);
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
       if (paths.length) mainWindow.webContents.send('open-paths', paths);
     }
+    if (shell) shellIntegration.queue(shell, sendShellAction);
   });
 }
 
+// Explorer launches ("Combine with PDF Editor", "Convert to PDF with PDF Editor")
+let pendingShell = [];
+function sendShellAction(action) {
+  if (mainWindow && !mainWindow.webContents.isLoading()) mainWindow.webContents.send('shell-action', action);
+  else pendingShell.push(action);
+}
+
 function pdfPathsFromArgv(argv) {
+  if (shellIntegration.parseShellArgs(argv)) return [];
   return argv.slice(1).filter((a) => !a.startsWith('-') && /\.pdf$/i.test(a) && fs.existsSync(a)).map((a) => path.resolve(a));
 }
 
@@ -99,6 +111,8 @@ function createWindow() {
     const paths = [...pendingPaths, ...pdfPathsFromArgv(process.argv)];
     pendingPaths = [];
     if (paths.length) win.webContents.send('open-paths', paths);
+    for (const a of pendingShell) win.webContents.send('shell-action', a);
+    pendingShell = [];
     if (smokeMode) win.webContents.send('smoke:run', { outDir: process.env.PDFEDITOR_SMOKE_DIR || path.join(app.getPath('temp'), 'pdfeditor-smoke') });
   });
 
@@ -158,6 +172,9 @@ app.whenReady().then(() => {
   secrets.register();
   license.register();
   sign.register();
+  scan.register();
+  shellIntegration.registerIpc();
+  shellIntegration.queue(shellIntegration.parseShellArgs(process.argv), sendShellAction);
   store.register((list) => menu.install({ getWindow: () => mainWindow, recents: list }));
   registerWindowIpc();
   menu.install({ getWindow: () => mainWindow, recents: store.recents() });

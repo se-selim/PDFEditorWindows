@@ -153,7 +153,7 @@ async function signPdf(pdfBytes, options = {}) {
   const {
     p12Bytes, passphrase = '', page = 1, rect = null, reason = '', location = '',
     contactInfo = '', name = '', signingTime, pades = true, appearance = null,
-    replaceExisting = false,
+    replaceExisting = false, tsaUrl = null, tsaPost = null,
   } = options;
 
   if (!p12Bytes || !p12Bytes.length) throw new Error('No certificate was provided.');
@@ -191,13 +191,21 @@ async function signPdf(pdfBytes, options = {}) {
     // object streams would hide /ByteRange and /Contents from the byte scan
     const staged = await doc.save({ useObjectStreams: false });
     const signer = new P12Signer(Buffer.from(p12Bytes), { passphrase });
-    return new Uint8Array(await signpdf.sign(Buffer.from(staged), signer, signingTime ? new Date(signingTime) : undefined));
+    const signed = Buffer.from(await signpdf.sign(Buffer.from(staged), signer, signingTime ? new Date(signingTime) : undefined));
+    if (!tsaUrl) return new Uint8Array(signed);
+    // a trusted timestamp over the signature value, from the chosen authority
+    const sigs = findSignatures(signed);
+    const cms = sigs.at(-1).cms;
+    let token;
+    try { token = await requestTimestamp(tsaUrl, Buffer.from(body(cms, cmsParts(cms).signatureEl)), { post: tsaPost }); }
+    catch (e) { throw new Error(`Timestamp failed: ${e.message}`); }
+    return new Uint8Array(replaceSignatureContents(signed, sigs.length, addTimestampToCms(cms, token)));
   };
 
   // Long certificate chains overflow the default placeholder; retry with more room.
   try { return await sign(8192); }
   catch (e) {
-    if (!/exceed|placeholder|too small/i.test(e.message || '')) throw e;
+    if (!/exceed|placeholder|too small|does not fit/i.test(e.message || '')) throw e;
     return sign(32768);
   }
 }
@@ -589,6 +597,167 @@ async function checkSignatureRevocation(pdfBytes, index, opts = {}) {
   return checkRevocation(trust.ders, { signingTime: res.signingTime, post: opts.post });
 }
 
+// ── trusted timestamps (RFC 3161) ────────────────────────────────────────────
+//
+// A timestamp token is a CMS signed by a timestamp authority (TSA) over a
+// TSTInfo that holds a hash of what was timestamped and the time. Inside a
+// signature it sits in the SignerInfo's unsigned attributes and covers the
+// signature value — proof the signature existed at that time. A whole
+// "document timestamp" (/SubFilter /ETSI.RFC3161) covers the signed bytes.
+
+const OID = {
+  timestampToken: '1.2.840.113549.1.9.16.2.14',
+  tstInfo: '1.2.840.113549.1.9.16.1.4',
+  messageDigest: '1.2.840.113549.1.9.4',
+  timeStamping: '1.3.6.1.5.5.7.3.8',
+};
+const HASH_OID = { '1.3.14.3.2.26': 'sha1', '2.16.840.1.101.3.4.2.1': 'sha256', '2.16.840.1.101.3.4.2.2': 'sha384', '2.16.840.1.101.3.4.2.3': 'sha512' };
+const HASH_TO_OID = Object.fromEntries(Object.entries(HASH_OID).map(([o, h]) => [h, o]));
+const digest = (alg, data) => require('node:crypto').createHash(alg).update(data).digest();
+
+/** The parts of a CMS SignedData we need, with element positions for rewriting. */
+function cmsParts(cms) {
+  const [contentInfo] = derChildren(cms);
+  const [, explicit] = inner(cms, contentInfo);
+  const [signedData] = inner(cms, explicit);
+  const sdKids = inner(cms, signedData);
+  const encap = sdKids.find((el, i) => i > 1 && el.tag === 0x30);
+  const signerInfos = sdKids.at(-1);
+  const [signerInfo] = inner(cms, signerInfos);
+  const siKids = inner(cms, signerInfo);
+  const sidIndex = 1;
+  const digestAlgEl = siKids[2];
+  const signedAttrs = siKids.find((el) => el.tag === 0xa0) || null;
+  const sigIndex = siKids.findIndex((el, i) => i > 2 && el.tag === 0x04);
+  const unsignedAttrs = siKids.find((el) => el.tag === 0xa1) || null;
+  return { contentInfo, explicit, signedData, sdKids, encap, signerInfos, signerInfo, siKids, sidIndex, digestAlgEl, signedAttrs, signatureEl: siKids[sigIndex], unsignedAttrs };
+}
+
+/** Attributes of an [0]/[1] attribute set as { oid, values: [elements] }. */
+function attributesOf(buf, setEl) {
+  if (!setEl) return [];
+  return inner(buf, setEl).map((attr) => {
+    const [oidEl, valuesEl] = inner(buf, attr);
+    return { oid: oidOf(buf, oidEl), values: inner(buf, valuesEl) };
+  });
+}
+
+/** The RFC 3161 token embedded in a signature, as DER, or null. */
+function timestampTokenOf(cms) {
+  try {
+    const p = cmsParts(cms);
+    const a = attributesOf(cms, p.unsignedAttrs).find((x) => x.oid === OID.timestampToken);
+    return a ? Buffer.from(slice(cms, a.values[0])) : null;
+  } catch { return null; }
+}
+
+/**
+ * Check a timestamp token against the data it should cover.
+ * Returns { valid, time, tsa, trusted, trustReason, reason }.
+ */
+function verifyTimestampToken(token, coveredData, opts = {}) {
+  const out = { valid: false, time: null, tsa: null, trusted: false, trustReason: '', reason: '' };
+  try {
+    const p = cmsParts(token);
+    const [typeEl, eContent] = inner(token, p.encap);
+    if (oidOf(token, typeEl) !== OID.tstInfo) { out.reason = 'The token does not contain timestamp information.'; return out; }
+    const [octets] = inner(token, eContent);
+    const tst = Buffer.from(body(token, octets));
+    const tstKids = inner(tst, derChildren(tst)[0]);
+    const [algId, hashed] = inner(tst, tstKids[2]);
+    const imprintAlg = HASH_OID[oidOf(tst, inner(tst, algId)[0])];
+    const time = genTime(tst, tstKids[4]);
+    out.time = time;
+    if (!imprintAlg) { out.reason = 'The timestamp uses an unsupported hash.'; return out; }
+    if (!digest(imprintAlg, coveredData).equals(Buffer.from(body(tst, hashed)))) { out.reason = 'The timestamp was issued for different data.'; return out; }
+
+    // the TSA's own signature over its signed attributes
+    const alg = HASH_OID[oidOf(token, inner(token, p.digestAlgEl)[0])] || 'sha256';
+    const md = attributesOf(token, p.signedAttrs).find((a) => a.oid === OID.messageDigest);
+    if (!md || !digest(alg, tst).equals(Buffer.from(body(token, md.values[0])))) { out.reason = 'The timestamp information does not match the authority’s signature.'; return out; }
+    const signedAttrsDer = Buffer.from(slice(token, p.signedAttrs));
+    signedAttrsDer[0] = 0x31;               // signed as a SET, stored as [0]
+    const sid = inner(token, p.siKids[p.sidIndex]);
+    const serial = sid.length === 2 ? Buffer.from(body(token, sid[1])).toString('hex') : null;
+    const certs = cmsCertificates(token).map((d) => { try { return new X509Certificate(d); } catch { return null; } }).filter(Boolean);
+    const tsaCert = certs.find((c) => serial && normSerial(c.serialNumber) === normSerial(serial))
+      || certs.find((c) => (c.keyUsage || []).includes(OID.timeStamping)) || certs[0];
+    if (!tsaCert) { out.reason = 'The timestamp does not include the authority’s certificate.'; return out; }
+    const crypto = require('node:crypto');
+    if (!crypto.verify(alg, signedAttrsDer, tsaCert.publicKey, Buffer.from(body(token, p.signatureEl)))) { out.reason = 'The timestamp authority’s signature is not valid.'; return out; }
+    out.tsa = describeX509(tsaCert).commonName;
+    out.valid = true;
+    const trust = assessTrust(token, tsaCert.serialNumber, { ...opts, at: time ? new Date(time) : new Date() });
+    out.trusted = trust.status === 'trusted' && (tsaCert.keyUsage || []).includes(OID.timeStamping);
+    out.trustReason = trust.status === 'trusted' && !out.trusted ? 'The certificate is not authorised for timestamping.' : trust.reason;
+  } catch (e) {
+    out.reason = `The timestamp could not be read: ${e.message}`;
+  }
+  return out;
+}
+
+/** An RFC 3161 request for `data`, hashed with sha256. */
+function timestampRequest(data) {
+  const nonce = require('node:crypto').randomBytes(8);
+  nonce[0] &= 0x7f;                        // keep the INTEGER positive
+  return der.seq(
+    der.int(Buffer.from([1])),
+    der.seq(der.seq(der.oid(HASH_TO_OID.sha256), der.null()), der.octets(digest('sha256', data))),
+    der.int(nonce),
+    Buffer.from([0x01, 0x01, 0xff]),       // certReq TRUE: include the TSA certificate
+  );
+}
+
+/** Ask a TSA for a token over `data`. `post(url, body)` → response bytes; injectable for tests. */
+async function requestTimestamp(url, data, { post } = {}) {
+  const send = post || (async (u, reqBody) => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
+    try {
+      const r = await fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/timestamp-query' }, body: reqBody, signal: ctrl.signal });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return Buffer.from(await r.arrayBuffer());
+    } finally { clearTimeout(timer); }
+  });
+  const resp = Buffer.from(await send(url, timestampRequest(data)));
+  const [top] = derChildren(resp);
+  const [statusInfo, token] = inner(resp, top);
+  const status = body(resp, inner(resp, statusInfo)[0])[0];
+  if (status > 1 || !token) throw new Error(`the timestamp authority refused the request (status ${status})`);
+  return Buffer.from(slice(resp, token));
+}
+
+/**
+ * Put a timestamp token into a signature's unsigned attributes. Every
+ * enclosing length is rebuilt; the signed bytes are untouched.
+ */
+function addTimestampToCms(cms, token) {
+  const p = cmsParts(cms);
+  const attr = der.seq(der.oid(OID.timestampToken), der.tlv(0x31, token));
+  const unsigned = p.unsignedAttrs
+    ? der.tlv(0xa1, Buffer.concat([Buffer.from(body(cms, p.unsignedAttrs)), attr]))
+    : der.tlv(0xa1, attr);
+  const siBody = Buffer.concat([...p.siKids.filter((el) => el.tag !== 0xa1).map((el) => Buffer.from(slice(cms, el))), unsigned]);
+  const signerInfo = der.seq(siBody);
+  const others = inner(cms, p.signerInfos).slice(1).map((el) => Buffer.from(slice(cms, el)));
+  const signerInfos = der.tlv(0x31, Buffer.concat([signerInfo, ...others]));
+  const signedData = der.seq(Buffer.concat([...p.sdKids.slice(0, -1).map((el) => Buffer.from(slice(cms, el))), signerInfos]));
+  const [typeEl] = inner(cms, p.contentInfo);
+  return der.seq(Buffer.from(slice(cms, typeEl)), der.tlv(0xa0, signedData));
+}
+
+/** Rewrite the /Contents of signature `index` (1-based) with new CMS bytes, in place. */
+function replaceSignatureContents(pdf, index, cms) {
+  const buf = Buffer.from(pdf);
+  const sig = findSignatures(buf)[index - 1];
+  const [, b, c] = sig.byteRange;
+  const room = c - b - 2;                   // hex digits between < and >
+  const hex = cms.toString('hex');
+  if (hex.length > room) throw new Error('the timestamp does not fit in the space reserved for the signature');
+  buf.write(hex.padEnd(room, '0'), b + 1, 'latin1');
+  return buf;
+}
+
 /**
  * Verify every signature in a PDF.
  *
@@ -596,14 +765,19 @@ async function checkSignatureRevocation(pdfBytes, index, opts = {}) {
  * the signature is cryptographically valid for its certificate, and whether the
  * certificate chains to a root this computer trusts. Revocation needs the
  * network and is a separate, user-initiated call (checkSignatureRevocation).
- * The signing time is the one the signer claims; timestamp tokens are not
- * validated.
+ * The signing time comes from a trusted timestamp when the signature carries a
+ * valid one, otherwise it is the time the signer claims.
  */
 function verify(pdfBytes, opts = {}) {
   const buf = Buffer.from(pdfBytes);
   return findSignatures(buf).map((sig, i) => {
+    const subFilter = (/\/SubFilter\s*\/([\w.]+)/.exec(sig.context) || [])[1] || '';
+    if (subFilter === 'ETSI.RFC3161') return documentTimestamp(sig, buf, i, opts);
     const res = verifyCms(sig.cms, sig.signedBytes);
-    const signingTime = res.signingTime || pdfDate(fieldIn(sig.context, 'M'));
+    const token = timestampTokenOf(sig.cms);
+    const timestamp = token ? verifyTimestampToken(token, Buffer.from(body(sig.cms, cmsParts(sig.cms).signatureEl)), opts) : null;
+    const claimed = res.signingTime || pdfDate(fieldIn(sig.context, 'M'));
+    const signingTime = timestamp?.valid ? timestamp.time : claimed;
     const { ders, ...trust } = assessTrust(sig.cms, res.cert?.serial, { ...opts, at: signingTime ? new Date(signingTime) : new Date() });
     void ders;
     const [, b, c, d] = sig.byteRange;
@@ -617,8 +791,12 @@ function verify(pdfBytes, opts = {}) {
       reason: fieldIn(sig.context, 'Reason'),
       location: fieldIn(sig.context, 'Location'),
       contactInfo: fieldIn(sig.context, 'ContactInfo'),
-      subFilter: (/\/SubFilter\s*\/([\w.]+)/.exec(sig.context) || [])[1] || '',
+      subFilter,
+      kind: 'signature',
       signingTime,
+      claimedTime: claimed,
+      timeSource: timestamp?.valid ? 'timestamp' : 'claimed',
+      timestamp,
       digestAlgorithm: res.digestAlgorithm,
       certificate: cert,
       certExpiredAtCheck: cert ? new Date(cert.validTo).getTime() < now : null,
@@ -633,4 +811,23 @@ function verify(pdfBytes, opts = {}) {
   });
 }
 
-module.exports = { certInfo, signPdf, verify, checkSignatureRevocation, assessTrust, checkRevocation, cmsCertificates };
+/** A document timestamp: the whole CMS is a TSA token over the signed bytes. */
+function documentTimestamp(sig, buf, i, opts) {
+  const ts = verifyTimestampToken(sig.cms, sig.signedBytes, opts);
+  const [, b, c, d] = sig.byteRange;
+  const trailing = buf.subarray(c + d).toString('latin1').trim();
+  return {
+    index: i + 1, kind: 'timestamp', name: ts.tsa || 'Timestamp authority', subFilter: 'ETSI.RFC3161',
+    reason: '', location: '', contactInfo: '',
+    signingTime: ts.time, claimedTime: null, timeSource: ts.valid ? 'timestamp' : 'claimed', timestamp: ts,
+    digestAlgorithm: null, certificate: null, certExpiredAtCheck: null,
+    trust: { status: ts.trusted ? 'trusted' : 'untrusted', reason: ts.trustReason || ts.reason, chain: [], anchor: null },
+    documentUnmodified: ts.valid, signatureValid: ts.valid, coversWholeDocument: trailing.length === 0,
+    bytesSigned: b + d, bytesTotal: buf.length, error: ts.valid ? null : ts.reason,
+  };
+}
+
+module.exports = {
+  certInfo, signPdf, verify, checkSignatureRevocation, assessTrust, checkRevocation, cmsCertificates,
+  timestampTokenOf, verifyTimestampToken, requestTimestamp, addTimestampToCms,
+};

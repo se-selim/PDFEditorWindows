@@ -1,8 +1,36 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Field, Input, Select, Checkbox, Tabs, Callout } from '../components/ui.jsx';
 import { useStore } from '../state/store.js';
 import AISettingsSheet from './AISettingsSheet.jsx';
+
+/** Explorer right-click commands: "Combine with PDF Editor", "Convert to PDF with PDF Editor". */
+function ExplorerIntegration() {
+  const [state, setState] = useState(null);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { window.pdfEditor.shellStatus?.().then(setState).catch(() => setState({ supported: false })); }, []);
+  if (!state?.supported) return null;
+  const act = async (fn) => {
+    setWorking(true); setError('');
+    try { setState(await fn()); } catch (e) { setError(String(e.message || e).replace(/^Error invoking remote method '[^']+':s*(Error:s*)?/, '')); }
+    finally { setWorking(false); }
+  };
+  return (
+    <div className="pref-section">
+      <h4 className="form-heading">Windows Explorer</h4>
+      <p className="muted small">Adds <b>Combine with PDF Editor</b> for PDFs and <b>Convert to PDF with PDF Editor</b> for images, Office and text files to the right-click menu. On Windows 11 they appear under <i>Show more options</i>.</p>
+      <div className="row">
+        {state.installed
+          ? <><span className="ok-text">Added{state.pointsHere === false ? ' (points to another copy of the app)' : ''}</span>
+            <Button size="sm" onClick={() => act(window.pdfEditor.shellUnregister)} loading={working}>Remove from Explorer</Button>
+            {state.pointsHere === false && <Button size="sm" onClick={() => act(window.pdfEditor.shellRegister)} loading={working}>Point to this copy</Button>}</>
+          : <Button size="sm" icon="MousePointerClick" onClick={() => act(window.pdfEditor.shellRegister)} loading={working}>Add to Explorer right-click menu</Button>}
+      </div>
+      {error && <Callout kind="error">{error}</Callout>}
+    </div>
+  );
+}
 
 export default function PreferencesSheet() {
   const settings = useStore((s) => s.settings);
@@ -23,6 +51,7 @@ export default function PreferencesSheet() {
         </div>
         <Field label="Annotation author name" hint="Written into every annotation you create"><Input value={settings.author} onChange={(e) => saveSettings({ author: e.target.value })} placeholder="Your name" /></Field>
         <Callout kind="info">Fit-width is applied when a document opens; the default zoom is used for “Actual size”-relative steps.</Callout>
+        <ExplorerIntegration />
       </>}
       {tab === 'ai' && <AISettingsSheet embedded onDone={() => {}} />}
       {tab === 'engines' && <>

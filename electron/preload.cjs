@@ -58,6 +58,16 @@ contextBridge.exposeInMainWorld('pdfEditor', {
   signApply: (bytes, options) => invoke('sign:apply', bytes, options),
   signVerify: (bytes) => invoke('sign:verify', bytes),
   signRevocation: (bytes, index) => invoke('sign:revocation', bytes, index),
+  // scanners (WIA)
+  scanList: () => invoke('scan:list'),
+  scanCaps: (deviceId) => invoke('scan:caps', deviceId),
+  scanAcquire: (options) => invoke('scan:acquire', options),
+  scanDialog: () => invoke('scan:dialog'),
+  // Windows Explorer right-click commands
+  shellStatus: () => invoke('shell:status'),
+  shellRegister: () => invoke('shell:register'),
+  shellUnregister: () => invoke('shell:unregister'),
+  onShellAction: (cb) => { const h = (_e, a) => cb(a); ipcRenderer.on('shell-action', h); return () => ipcRenderer.removeListener('shell-action', h); },
   // license
   licenseStatus: () => invoke('license:status'),
   licenseVerify: (k) => invoke('license:verify', k),

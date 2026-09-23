@@ -11,6 +11,14 @@ const ANCHORS = [
   ['top-left', 'Top left'], ['top-center', 'Top centre'], ['top-right', 'Top right'],
 ];
 
+// Public RFC 3161 timestamp authorities. Only a hash of the signature is sent.
+const TSAS = [
+  ['http://timestamp.digicert.com', 'DigiCert'],
+  ['http://timestamp.sectigo.com', 'Sectigo'],
+  ['http://timestamp.globalsign.com/tsa/r6advanced1', 'GlobalSign'],
+  ['custom', 'Other…'],
+];
+
 const loadSavedSignatures = () => { try { return JSON.parse(localStorage.getItem('pdfeditor.signatures') || '[]'); } catch { return []; } };
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString() : '—');
 
@@ -80,10 +88,19 @@ function SignatureCard({ s, bytes }) {
         <Icon name={trusted ? 'ShieldCheck' : 'ShieldAlert'} size={18} />
         <div>
           <strong>{s.name || cert?.commonName || 'Unknown signer'}</strong>
-          <small>{fmtDate(s.signingTime)}{s.subFilter ? ` · ${s.subFilter}` : ''}</small>
+          <small>{fmtDate(s.signingTime)}{s.timeSource === 'timestamp' ? ' (trusted timestamp)' : ''}{s.subFilter ? ` · ${s.subFilter}` : ''}</small>
         </div>
       </div>
-      <StatusRow ok={s.signatureValid}>{s.signatureValid ? 'Signature is cryptographically valid' : 'Signature could not be validated'}</StatusRow>
+      {s.kind === 'timestamp'
+        ? <StatusRow ok={s.signatureValid}>{s.signatureValid ? 'Document timestamp is valid — the document existed in this form at the time shown' : `Document timestamp is not valid — ${s.error}`}</StatusRow>
+        : <StatusRow ok={s.signatureValid}>{s.signatureValid ? 'Signature is cryptographically valid' : 'Signature could not be validated'}</StatusRow>}
+      {s.kind !== 'timestamp' && (s.timestamp
+        ? <StatusRow ok={s.timestamp.valid && s.timestamp.trusted} warn={s.timestamp.valid && !s.timestamp.trusted}>
+          {s.timestamp.valid
+            ? `Timestamped by ${s.timestamp.tsa} on ${fmtDate(s.timestamp.time)}${s.timestamp.trusted ? '' : ` — authority not trusted: ${s.timestamp.trustReason}`}`
+            : `Timestamp is not valid — ${s.timestamp.reason}`}
+        </StatusRow>
+        : <StatusRow warn>No trusted timestamp — the signing time is the one the signer’s computer claimed</StatusRow>)}
       <StatusRow ok={s.documentUnmodified}>{s.documentUnmodified ? 'Document has not been modified since signing' : 'Document HAS been modified since it was signed'}</StatusRow>
       <StatusRow ok={s.coversWholeDocument} warn={!s.coversWholeDocument}>
         {s.coversWholeDocument ? 'Signature covers the whole file' : `Signature covers only ${s.bytesSigned} of ${s.bytesTotal} bytes — content was added afterwards`}
@@ -127,6 +144,9 @@ export default function DigitalSignSheet({ mode: initialMode = 'sign' }) {
   const [location, setLocation] = useState('');
   const [contact, setContact] = useState('');
   const [pades, setPades] = useState(true);
+  const [useTsa, setUseTsa] = useState(false);
+  const [tsa, setTsa] = useState(TSAS[0][0]);
+  const [customTsa, setCustomTsa] = useState('');
   const [visible, setVisible] = useState(true);
   const [page, setPage] = useState(tab?.page || 1);
   const [anchor, setAnchor] = useState('bottom-right');
@@ -191,6 +211,7 @@ export default function DigitalSignSheet({ mode: initialMode = 'sign' }) {
         return api().signApply(base, {
           p12Path, passphrase, page: Number(page), rect, reason, location, contactInfo: contact,
           name: cert.commonName, pades, replaceExisting,
+          tsaUrl: useTsa ? (tsa === 'custom' ? customTsa.trim() : tsa) : null,
           appearance: visible ? {
             lines,
             fontSize: 8,
@@ -278,6 +299,12 @@ export default function DigitalSignSheet({ mode: initialMode = 'sign' }) {
           <Field label="Contact" className="grow"><Input value={contact} onChange={(e) => setContact(e.target.value)} placeholder="Email or phone" /></Field>
         </div>
         <Checkbox label="PAdES (ETSI.CAdES.detached) — required in the EU; uncheck for classic Adobe PKCS#7" checked={pades} onChange={setPades} />
+        <Checkbox label="Add a trusted timestamp — proves when you signed, even after your certificate expires" checked={useTsa} onChange={setUseTsa} />
+        {useTsa && <div className="row">
+          <Field label="Timestamp authority" className="grow"><Select value={tsa} onChange={setTsa} options={TSAS} /></Field>
+          {tsa === 'custom' && <Field label="Authority URL" className="grow"><Input value={customTsa} onChange={(e) => setCustomTsa(e.target.value)} placeholder="http://tsa.example.com" /></Field>}
+        </div>}
+        {useTsa && <small className="muted">Only a fingerprint (hash) of your signature is sent to the authority — never the document.</small>}
         <div className="sheet-sep" />
         <Checkbox label="Show a visible signature on the page" checked={visible} onChange={setVisible} />
         {visible && <>
@@ -297,7 +324,7 @@ export default function DigitalSignSheet({ mode: initialMode = 'sign' }) {
         {sigs !== null && sigs.length === 0 && <Empty icon="ShieldOff" title="This document is not signed" hint="Digital signatures added by any application would be listed and verified here." />}
         {sigs?.map((s) => <SignatureCard key={s.index} s={s} bytes={tab.bytes} />)}
         {sigs?.length > 0 && <Callout kind="info">
-          Integrity, cryptographic validity and the certificate chain are checked on this computer, against the Windows certificate store and the standard public roots. The signing time is the one the signer claims; timestamp tokens are not validated.
+          Integrity, cryptographic validity and the certificate chain are checked on this computer, against the Windows certificate store and the standard public roots. A trusted timestamp, when present, fixes the signing time; otherwise the time is the one the signer’s computer claimed.
         </Callout>}
       </>}
     </Modal>

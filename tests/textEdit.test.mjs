@@ -262,3 +262,77 @@ test('a template drawn on several pages is locked', async () => {
   assert.equal(head.editable, false);
   assert.match(head.reason, /template/);
 });
+
+// ── paragraphs ───────────────────────────────────────────────────────────────
+import { pageLayout, replaceParagraph, wrapText } from '../src/core/textEdit.js';
+
+/** A three-line paragraph (14 pt leading), a heading above and a footer line far below. */
+async function paragraphPage({ color = '' } = {}) {
+  return rawPage(`BT /F2 16 Tf 72 740 Td (Heading) Tj ET
+BT ${color} /F1 11 Tf 72 700 Td 14 TL (The quick brown fox jumps over the) Tj T* (lazy dog while the farmer sleeps in) Tj T* (the afternoon sun.) Tj ET
+BT /F1 9 Tf 72 100 Td (Footer text stays put) Tj ET`);
+}
+
+test('wrapping honours width and explicit line breaks', () => {
+  const w = (s) => s.length * 10;
+  assert.deepEqual(wrapText('aa bb cc dd', w, 50), ['aa bb', 'cc dd']);
+  assert.deepEqual(wrapText('one\ntwo three', w, 1000), ['one', 'two three']);
+  assert.deepEqual(wrapText('averyveryverylongword x', w, 50), ['averyveryverylongword', 'x']);
+});
+
+test('evenly spaced lines with the same font and edge form a paragraph', async () => {
+  const { paragraphs } = await pageLayout(await paragraphPage(), 0);
+  assert.equal(paragraphs.length, 1);
+  const [p] = paragraphs;
+  assert.equal(p.lineCount, 3);
+  assert.equal(p.text, 'The quick brown fox jumps over the lazy dog while the farmer sleeps in the afternoon sun.');
+  assert.ok(Math.abs(p.leading - 14) < 0.01);
+});
+
+test('a longer paragraph re-wraps and adds lines below, in the same colour', async () => {
+  const bytes = await paragraphPage({ color: '0.8 0 0 rg' });
+  const longer = 'The quick brown fox jumps over the lazy dog while the farmer sleeps in the afternoon sun, and the cat watches quietly from the barn roof until evening.';
+  const res = await replaceParagraph(bytes, 0, 0, longer);
+  assert.ok(res.lines > 3 && res.added === res.lines - 3, JSON.stringify(res));
+  const { lines, paragraphs } = await pageLayout(res.bytes, 0);
+  assert.equal(paragraphs[0].text, longer);
+  assert.equal(paragraphs[0].lineCount, res.lines);
+  const body = lines.filter((l) => l.size > 10 && l.size < 12).sort((a, b) => b.y - a.y);
+  assert.deepEqual(body.map((l) => Math.round(l.y)), Array.from({ length: res.lines }, (_, k) => 700 - 14 * k));
+  const width = Math.max(...body.map((l) => l.xEnd - l.x));
+  assert.ok(width <= paragraphs[0].width + 0.5);
+  assert.ok(lines.find((l) => l.text === 'Footer text stays put' && Math.round(l.y) === 100));
+  assert.ok(lines.find((l) => l.text === 'Heading' && Math.round(l.y) === 740));
+  // the added lines carry the paragraph's colour
+  const doc = await PDFDocument.load(res.bytes);
+  const { shows } = interpretPage(doc, doc.getPages()[0]);
+  const added = shows.filter((s) => s.text && /evening|roof/.test(s.text));
+  assert.ok(added.length && added.every((s) => /0\.8 0 0 rg/.test(s.fill?.color || '')), JSON.stringify(added.map((s) => s.fill)));
+});
+
+test('a shorter paragraph empties the lines it no longer needs', async () => {
+  const res = await replaceParagraph(await paragraphPage(), 0, 0, 'Short and sweet.');
+  assert.equal(res.lines, 1);
+  const { lines } = await pageLayout(res.bytes, 0);
+  assert.deepEqual(lines.map((l) => l.text).sort(), ['Footer text stays put', 'Heading', 'Short and sweet.']);
+});
+
+test('explicit line breaks are kept and hyphenated words re-join', async () => {
+  const hyph = await rawPage('BT /F1 11 Tf 72 700 Td 14 TL (An extra-) Tj T* (ordinary claim needs) Tj T* (evidence.) Tj ET');
+  const { paragraphs } = await pageLayout(hyph, 0);
+  assert.equal(paragraphs[0].text, 'An extraordinary claim needs evidence.');
+  const res = await replaceParagraph(hyph, 0, 0, 'First line\nSecond line');
+  const { lines } = await pageLayout(res.bytes, 0);
+  assert.deepEqual(lines.map((l) => [l.text, Math.round(l.y)]), [['First line', 700], ['Second line', 686]]);
+});
+
+test('lines of different size or uneven spacing are not merged', async () => {
+  const mixed = await rawPage('BT /F1 11 Tf 72 700 Td (Body one) Tj 0 -14 Td (Body two) Tj 0 -40 Td (Far below) Tj ET BT /F1 18 Tf 72 600 Td (Big) Tj 0 -22 Td (Big two) Tj ET');
+  const { paragraphs } = await pageLayout(mixed, 0);
+  assert.deepEqual(paragraphs.map((p) => p.text), ['Body one Body two', 'Big Big two']);
+});
+
+test('a grid of single letters is not a paragraph', async () => {
+  const grid = await rawPage('BT /F1 14 Tf 72 700 Td (V O D R A K) Tj 0 -30 Td (L E M P S T) Tj 0 -30 Td (Q W E R T Y) Tj ET');
+  assert.deepEqual((await pageLayout(grid, 0)).paragraphs, []);
+});

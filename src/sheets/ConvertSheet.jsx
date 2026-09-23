@@ -7,11 +7,11 @@ import { api, st, baseName, stripExt } from './common.js';
 const TO_PDF = ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'rtf', 'txt', 'html', 'htm', 'epub', 'svg', 'md', 'csv', 'jpg', 'jpeg', 'png', 'tif', 'tiff'];
 const FROM_PDF = [['docx', 'Word (.docx)', 'docx:MS Word 2007 XML'], ['odt', 'OpenDocument Text (.odt)', 'odt:writer8'], ['rtf', 'Rich Text (.rtf)', 'rtf:Rich Text Format'], ['html', 'HTML (.html)', 'html:HTML (StarWriter)'], ['txt', 'Plain text (.txt)', 'txt:Text (encoded):UTF8'], ['epub', 'EPUB (.epub)', 'epub:EPUB'], ['pptx', 'PowerPoint (.pptx)', 'pptx:Impress MS PowerPoint 2007 XML'], ['png', 'PNG image (first page)', 'png:writer_png_Export']];
 
-export default function ConvertSheet() {
+export default function ConvertSheet({ initialFiles = null }) {
   const tab = useActive();
   const helpers = useStore((s) => s.helpers);
   const { closeSheet, toast, busy, openPath, refreshHelpers } = useStore();
-  const [files, setFiles] = useState(() => (tab?.path ? [tab.path] : []));
+  const [files, setFiles] = useState(() => (initialFiles?.length ? initialFiles : tab?.path ? [tab.path] : []));
   const [target, setTarget] = useState('docx');
   const [pdfa, setPdfa] = useState(false);
   const [openAfter, setOpenAfter] = useState(true);

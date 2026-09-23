@@ -79,7 +79,8 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "PDF Editor",
-      "license": "build/LICENSE.txt"
+      "license": "build/LICENSE.txt",
+      "include": "build/installer.nsh"
     },
     "mac": {
       "target": [

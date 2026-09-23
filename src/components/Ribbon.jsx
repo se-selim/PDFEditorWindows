@@ -296,7 +296,8 @@ function ConvertTab() {
       <Item icon="Images" label={'Images\nto PDF'} onClick={launch('imagesToPdf')} />
       <Item icon="Globe" label={'Webpage\nto PDF'} onClick={launch('webpage')} />
       <Item icon="FileText" label={'Markdown\nto PDF'} onClick={launch('markdown')} />
-      <Item icon="Camera" label={'Scan\nto PDF'} onClick={launch('camera')} />
+      <Item icon="ScanLine" label={'From\nScanner'} onClick={launch('scanner')} title="Scan pages from a flatbed or document-feeder scanner" />
+      <Item icon="Camera" label={'Scan\nto PDF'} onClick={launch('camera')} title="Photograph pages with a camera" />
     </Group>
     <Group title="Images">
       <Item icon="ImageDown" label={'Convert\nImages'} onClick={launch('imageConvert')} title="HEIC/WEBP/PNG/JPG/TIFF" />
@@ -333,6 +334,7 @@ function ToolsTab() {
       <Item icon="Wrench" label={'Repair\nPDF'} onClick={launch('repair')} pro />
       <Column>
         <Small icon="PieChart" label="Space usage" onClick={launch('spaceAudit')} disabled={!has} />
+        <Small icon="ListChecks" label="Action recipes" onClick={launch('recipes')} pro={!!proOf('recipes')} />
       </Column>
     </Group>
     <Group title="Standards">

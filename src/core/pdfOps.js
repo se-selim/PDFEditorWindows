@@ -388,6 +388,12 @@ export async function imagesToPdf(images, { pageSize = 'fit', margin = 0, landsc
   for (const im of images) {
     const img = im.type === 'png' ? await doc.embedPng(im.bytes) : await doc.embedJpg(im.bytes);
     let w = img.width, h = img.height;
+    if (im.dpi) {
+      // a scan: the page is the size of what was scanned
+      const page = doc.addPage([(w * 72) / im.dpi, (h * 72) / im.dpi]);
+      page.drawImage(img, { x: 0, y: 0, width: (w * 72) / im.dpi, height: (h * 72) / im.dpi });
+      continue;
+    }
     if (pageSize === 'fit') {
       // 96 dpi → points, capped so very large photos don't produce 40-inch pages
       let pw = (w * 72) / 96, ph = (h * 72) / 96;

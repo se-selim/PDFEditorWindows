@@ -12,6 +12,7 @@ import AllTools from './AllTools.jsx';
 import SheetHost from './SheetHost.jsx';
 import { Toast, BusyOverlay } from './Overlays.jsx';
 import { runSmoke } from '../smoke.js';
+import { handleShellAction } from '../state/shellActions.js';
 
 export default function App() {
   const tab = useActive();
@@ -31,6 +32,8 @@ export default function App() {
   }, [theme]);
   useEffect(() => window.pdfEditor.onMenu(handleMenu), []);
   useEffect(() => window.pdfEditor.onOpenPaths(async (paths) => { for (const p of paths) await openPath(p); }), [openPath]);
+  // right-click commands from Windows Explorer
+  useEffect(() => window.pdfEditor.onShellAction?.(handleShellAction), []);
   useEffect(() => window.pdfEditor.onSmoke((opts) => runSmoke(opts)), []);
   useEffect(() => {
     const dirty = !!tab && (tab.dirty || tab.annots?.length > 0);

@@ -26,7 +26,7 @@ export function Field({ label, hint, children, inline, className = '' }) {
   );
 }
 
-export function Input(props) { return <input className={`input ${props.className || ''}`} {...props} />; }
+export function Input({ className = '', ...props }) { return <input {...props} className={`input ${className}`} />; }
 export function TextArea(props) { return <textarea className={`input textarea ${props.className || ''}`} {...props} />; }
 export function Select({ options, value, onChange, ...rest }) {
   return (

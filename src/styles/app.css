@@ -422,3 +422,35 @@ code { font-family: var(--mono); font-size: 0.92em; background: var(--bg-3); pad
 .cmp-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: var(--bg); color: var(--fg-3); text-align: center; padding: 20px; } .cmp-empty strong { color: var(--fg-2); }
 .cmp-diff { height: 200px; display: flex; flex-direction: column; border-top: 1px solid var(--line); background: var(--bg-2); } .cmp-diff-head { display: flex; align-items: center; gap: 10px; padding: 6px 12px; font-size: 12px; border-bottom: 1px solid var(--line); } .cmp-same { color: var(--ok); display: inline-flex; gap: 4px; align-items: center; } .cmp-counts .add { color: var(--ok); font-weight: 600; } .cmp-counts .rem { color: var(--danger); font-weight: 600; }
 .cmp-diff-body { flex: 1; overflow: auto; padding: 10px 14px; font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; } .diff-add { background: color-mix(in srgb, var(--ok) 25%, transparent); } .diff-rem { background: color-mix(in srgb, var(--danger) 25%, transparent); text-decoration: line-through; }
+/* Action recipes */
+.recipes { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; min-height: 100%; }
+.recipe-list { display: flex; flex-direction: column; gap: 4px; border-right: 1px solid var(--line); padding-right: 12px; }
+.recipe-item { text-align: left; padding: 8px 10px; border-radius: 7px; display: flex; flex-direction: column; gap: 2px; }
+.recipe-item b { font-size: 12.5px; font-weight: 600; } .recipe-item small { font-size: 11px; color: var(--fg-3); }
+.recipe-item:hover { background: var(--bg-3); } .recipe-item.on { background: var(--accent-soft); color: var(--accent); }
+.recipe-list .button, .recipe-list button:last-child { margin-top: 6px; }
+.recipe-steps { list-style: none; margin: 8px 0 10px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.recipe-step { border: 1px solid var(--line); border-radius: 8px; background: var(--bg-2); padding: 8px 10px; }
+.recipe-step-head { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.recipe-step-head .icon-button { width: 26px; height: 26px; }
+.recipe-num { width: 20px; height: 20px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 11px; display: grid; place-items: center; flex-shrink: 0; }
+.recipe-params { border: 0; margin: 8px 0 0 28px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: flex-end; }
+.recipe-params .field { margin-bottom: 0; min-width: 150px; }
+.recipe-params:disabled { opacity: 0.8; }
+.recipe-log > div { flex-wrap: wrap; } .recipe-log .warn .icon { color: var(--warn); }
+.recipe-log-detail { flex-basis: 100%; padding-left: 20px; color: var(--fg-2); font-size: 11px; }
+/* Edit Text: paragraphs */
+.textedit-line.in-para { outline-color: rgba(124, 58, 237, 0.35); }
+.textedit-line.in-para:hover { border-color: #7c3aed; background: rgba(124, 58, 237, 0.08); }
+.textedit-para { position: absolute; z-index: 7; display: flex; flex-direction: column; gap: 4px; }
+.textedit-area { width: 100%; box-sizing: border-box; padding: 2px 3px; margin: 0; border: 1px solid #7c3aed; border-radius: 3px; background: #fff; color: #000; font-family: Helvetica, Arial, sans-serif; resize: vertical; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.2); outline: none; overflow: hidden; }
+.textedit-hint { align-self: flex-start; background: #1f2937; color: #fff; font-size: 11px; padding: 3px 8px; border-radius: 4px; white-space: nowrap; }
+.calc-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 12px; max-height: 140px; overflow: auto; }
+/* Scanner */
+.scan-pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; margin-top: 12px; }
+.scan-page { margin: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-2); overflow: hidden; }
+.scan-page img { display: block; width: 100%; aspect-ratio: 8.5 / 11; object-fit: contain; background: #fff; }
+.scan-page figcaption { display: flex; align-items: center; gap: 2px; padding: 3px 6px; font-size: 11px; }
+.scan-page figcaption span { flex: 1; font-weight: 600; }
+.scan-page .icon-button { width: 24px; height: 24px; }
+.ok-text { color: var(--ok); font-weight: 600; font-size: 12px; } .pref-section { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 10px; }
