@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Field, Select, Radio, Input } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 import { insertBlankPage } from '../core/pdfOps.js';
 import { pageOp } from '../state/menuActions.js';
 import { PAGE_SIZES } from '../core/util.js';
 
 export default function BlankPageSheet() {
   const tab = useActive();
-  const { closeSheet } = useStore();
+  const { closeSheet } = useActions('closeSheet');
   const [where, setWhere] = useState('after');
   const [size, setSize] = useState('same');
   const [landscape, setLandscape] = useState('no');

@@ -1,0 +1,7 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { features } from '../../content/pages.js';
+export function getStaticPaths(){return features.map(feature=>({params:{slug:feature.slug},props:{feature}}));}
+const {feature}=Astro.props;
+---
+<Layout title={`${feature.title} | PDF Editor for Windows`} description={feature.description}><section class="page-hero wrap"><p class="eyebrow">{feature.label}</p><h1>{feature.title}</h1><p class="lead">{feature.intro}</p><a class="button" href="/download/">Explore the app ↗</a></section><article class="article wrap">{feature.sections.map(([heading,text])=><section><h2>{heading}</h2><p>{text}</p></section>)}<div class="callout"><a href={`/guides/${feature.guide}/`}>Read a step-by-step guide ↗</a></div><p><a href="/pricing/">Compare Free and Pro</a></p></article></Layout>

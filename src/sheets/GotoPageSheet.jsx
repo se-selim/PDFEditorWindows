@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Field, Input } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 
 export default function GotoPageSheet() {
   const tab = useActive();
-  const { closeSheet, goToPage } = useStore();
+  const { closeSheet, goToPage } = useActions('closeSheet', 'goToPage');
   const [v, setV] = useState(String(tab.page));
   const go = () => { const n = parseInt(v, 10); if (n >= 1 && n <= tab.numPages) { goToPage(n); closeSheet(); } };
   return (

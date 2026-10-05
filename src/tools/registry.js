@@ -57,10 +57,12 @@ export const TOOLS = [
   { id: 'qr', name: 'QR Code', subtitle: 'Generate a QR code', icon: 'QrCode', category: 'create', needsDocument: false, run: (s) => s.openSheet('qr') },
   { id: 'passwordGen', name: 'Password Generator', subtitle: 'Secure random password', icon: 'KeyRound', category: 'create', needsDocument: false, run: (s) => s.openSheet('passwordGen') },
   { id: 'blankPage', name: 'Blank Page', subtitle: 'Insert a blank page', icon: 'FilePlus', category: 'create', needsDocument: true, run: (s) => s.openSheet('blankPage') },
+  { id: 'scanner', name: 'Scan from Scanner', subtitle: 'Flatbed or document feeder → PDF', icon: 'ScanLine', category: 'create', needsDocument: false, run: (s) => s.openSheet('scanner') },
   { id: 'camera', name: 'Scan with Camera', subtitle: 'Capture pages → PDF', icon: 'Camera', category: 'create', needsDocument: false, run: (s) => s.openSheet('camera') },
   { id: 'invoice', name: 'Create Invoice', subtitle: 'Generate an invoice PDF', icon: 'Receipt', category: 'create', needsDocument: false, pro: 'invoice', run: (s) => s.openSheet('invoice') },
   // AI & Compare
   { id: 'aiAssistant', name: 'AI Assistant', subtitle: 'Chat about your PDF', icon: 'Sparkles', category: 'ai', needsDocument: true, pro: 'aiAssistant', run: (s) => s.openSheet('aiAssistant') },
+  { id: 'recipes', name: 'Action Recipes', subtitle: 'Saved multi-step actions for many files', icon: 'ListChecks', category: 'optimize', needsDocument: false, pro: 'batch', run: (s) => s.openSheet('recipes') },
   { id: 'aiTools', name: 'AI Tools', subtitle: 'Summarize · translate · tag', icon: 'WandSparkles', category: 'ai', needsDocument: true, pro: 'aiTools', run: (s) => s.openSheet('aiTools') },
   { id: 'compare', name: 'Compare PDFs', subtitle: 'Side-by-side + diff', icon: 'Columns2', category: 'ai', needsDocument: true, pro: 'compare', run: (s) => s.setUi({ compareMode: true }) },
   { id: 'measure', name: 'Measure', subtitle: 'Distance, perimeter and area', icon: 'RulerDimensionLine', category: 'ai', needsDocument: true, pro: 'measure', run: (s) => { s.setUi({ ribbonTab: 'tools' }); s.setTool('measureDistance'); } },
@@ -73,6 +75,10 @@ export function launchTool(id, store) {
   if (!tool) { console.warn('unknown tool', id); return; }
   const hasDoc = !!store.active()?.pdf;
   if (tool.needsDocument && !hasDoc) { store.toast('Open a PDF first', { error: true }); return; }
-  if (tool.pro) store.requirePro(tool.pro, () => tool.run(store));
-  else tool.run(store);
+  const run = () => {
+    if (store.saveSettings) store.saveSettings({ recentTools: [id, ...(store.settings?.recentTools || []).filter((item) => item !== id)].slice(0, 8) });
+    return tool.run(store);
+  };
+  if (tool.pro) return store.requirePro(tool.pro, run);
+  return run();
 }

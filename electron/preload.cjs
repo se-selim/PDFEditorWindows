@@ -4,6 +4,7 @@ const invoke = (channel, ...args) => ipcRenderer.invoke(channel, ...args);
 
 contextBridge.exposeInMainWorld('pdfEditor', {
   platform: process.platform,
+  privacyPolicy: () => invoke('app:privacy'),
   filePath: (file) => { try { return webUtils.getPathForFile(file); } catch { return file?.path || null; } },
   // dialogs
   openFiles: (opts) => invoke('dialog:open', opts),
@@ -38,6 +39,7 @@ contextBridge.exposeInMainWorld('pdfEditor', {
   // helpers
   locateHelper: (name) => invoke('helper:locate', name),
   runHelper: (name, args, opts) => invoke('helper:run', name, args, opts),
+  cancelHelper: (id) => invoke('helper:cancel', id),
   helperVersion: (name) => invoke('helper:version', name),
   // render
   htmlToPdf: (html, opts) => invoke('render:htmlToPdf', html, opts),
@@ -58,6 +60,16 @@ contextBridge.exposeInMainWorld('pdfEditor', {
   signApply: (bytes, options) => invoke('sign:apply', bytes, options),
   signVerify: (bytes) => invoke('sign:verify', bytes),
   signRevocation: (bytes, index) => invoke('sign:revocation', bytes, index),
+  // scanners (WIA)
+  scanList: () => invoke('scan:list'),
+  scanCaps: (deviceId) => invoke('scan:caps', deviceId),
+  scanAcquire: (options) => invoke('scan:acquire', options),
+  scanDialog: () => invoke('scan:dialog'),
+  // Windows Explorer right-click commands
+  shellStatus: () => invoke('shell:status'),
+  shellRegister: () => invoke('shell:register'),
+  shellUnregister: () => invoke('shell:unregister'),
+  onShellAction: (cb) => { const h = (_e, a) => cb(a); ipcRenderer.on('shell-action', h); return () => ipcRenderer.removeListener('shell-action', h); },
   // license
   licenseStatus: () => invoke('license:status'),
   licenseVerify: (k) => invoke('license:verify', k),
@@ -76,6 +88,12 @@ contextBridge.exposeInMainWorld('pdfEditor', {
   windowMinimize: () => invoke('window:minimize'),
   windowMaximize: () => invoke('window:maximize'),
   windowClose: () => invoke('window:close'),
+  confirmClose: (allow) => invoke('window:confirmClose', allow),
+  onCloseRequest: (cb) => { const h = () => cb(); ipcRenderer.on('window:closeRequest', h); return () => ipcRenderer.removeListener('window:closeRequest', h); },
+  recoveryList: () => invoke('recovery:list'),
+  recoveryRead: (id) => invoke('recovery:read', id),
+  recoveryWrite: (id, data) => invoke('recovery:write', id, data),
+  recoveryRemove: (id) => invoke('recovery:remove', id),
   windowIsMaximized: () => invoke('window:isMaximized'),
   windowFullScreen: () => invoke('window:fullscreen'),
   setDirty: (dirty) => invoke('window:dirty', dirty),

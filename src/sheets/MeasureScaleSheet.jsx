@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Callout, Field, Input, Select } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useStore, useActive, useActions } from '../state/store.js';
 import { DEFAULT_SCALE, PRESET_SCALES, UNITS, calibrate, scaleLabel, formatLength } from '../core/measure.js';
 
 const PRECISIONS = [[0, '1'], [1, '0.1'], [2, '0.01'], [3, '0.001'], [4, '0.0001']];
 
 export default function MeasureScaleSheet({ calibrating = false }) {
   const tab = useActive();
-  const { closeSheet, toast, setMeasureScale, setUi, setTool } = useStore();
+  const { closeSheet, toast, setMeasureScale, setUi, setTool } = useActions('closeSheet', 'toast', 'setMeasureScale', 'setUi', 'setTool');
   const current = tab?.measureScale || DEFAULT_SCALE;
   const calibration = useStore((s) => s.ui.calibration);
 

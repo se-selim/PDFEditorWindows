@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Icon, Input, Callout } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 import { setOutline } from '../core/pdfOps.js';
 import { pageOp } from '../state/menuActions.js';
 
@@ -10,7 +10,7 @@ const nest = (rows) => { const root = []; const stack = [{ depth: -1, items: roo
 
 export default function BookmarksSheet({ initial }) {
   const tab = useActive();
-  const { closeSheet } = useStore();
+  const { closeSheet } = useActions('closeSheet');
   const [rows, setRows] = useState(() => initial ? initial.map((b) => ({ ...b, depth: 0 })) : flat(tab.outline || []));
   const upd = (i, p) => setRows((r) => r.map((x, j) => (j === i ? { ...x, ...p } : x)));
   const move = (i, d) => setRows((r) => { const c = [...r]; const [x] = c.splice(i, 1); c.splice(Math.max(0, Math.min(c.length, i + d)), 0, x); return c; });

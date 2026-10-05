@@ -1,0 +1,31 @@
+---
+import '../styles/global.css';
+const { title = 'PDF Editor for Windows — Your PDFs. Your rules.', description = 'Read, annotate, sign and organize PDFs on your PC. Powerful free tools, local document processing and a one-time Pro upgrade.', noindex = false } = Astro.props;
+const site = import.meta.env.PUBLIC_SITE_URL || 'http://localhost:4321';
+const canonical = new URL(Astro.url.pathname, site).href;
+const indexable = import.meta.env.PUBLIC_INDEXABLE === 'true' && !noindex;
+const active = Astro.url.pathname;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title><meta name="description" content={description} />
+    <meta name="robots" content={indexable ? 'index,follow' : 'noindex,follow'} />
+    <link rel="canonical" href={canonical} /><link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#f5f4ef" />
+    <meta property="og:type" content="website" /><meta property="og:title" content={title} /><meta property="og:description" content={description} /><meta property="og:url" content={canonical} /><meta property="og:image" content={new URL('/social.png',site).href} /><meta property="og:image:width" content="1200" /><meta property="og:image:height" content="630" /><meta property="og:image:alt" content="PDF Editor for Windows. Your PDFs. Your PC. Your rules." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json" set:html={JSON.stringify({ '@context':'https://schema.org', '@type':'SoftwareApplication', name:'PDF Editor', operatingSystem:'Windows 10, Windows 11', applicationCategory:'BusinessApplication', url:site, description, publisher:{'@type':'Organization',name:'SK Systems LLC'} }).replace(/</g,'\\u003c')} />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header wrap">
+      <a class="brand" href="/" aria-label="PDF Editor home"><span class="brand-mark">p<span>.</span></span> PDF Editor<span class="brand-tag">FOR WINDOWS</span></a>
+      <nav aria-label="Main navigation"><a href="/windows/" aria-current={active==='/windows/'?'page':undefined}>Product</a><a href="/pricing/" aria-current={active==='/pricing/'?'page':undefined}>Pricing</a><a href="/guides/" aria-current={active.startsWith('/guides/')?'page':undefined}>Guides</a><a href="/support/" aria-current={active==='/support/'?'page':undefined}>Support</a></nav>
+      <a class="button button-small header-download" href="/download/">Get the app <span aria-hidden="true">↗</span></a>
+    </header>
+    <main id="main"><slot /></main>
+    <footer class="footer wrap"><div><a class="brand" href="/"><span class="brand-mark">p<span>.</span></span> PDF Editor</a><p>Make room for better work.<br />Keep your documents close.</p></div><div class="footer-links"><a href="/download/">Download</a><a href="/pricing/">Pricing</a><a href="/changelog/">Changelog</a><a href="/support/">Support</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a></div><div class="footer-bottom"><span>© {new Date().getFullYear()} SK Systems LLC</span><span>Built for your desktop. Designed for your day.</span></div></footer>
+  </body>
+</html>

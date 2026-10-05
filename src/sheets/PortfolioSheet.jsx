@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Callout, Empty, Field, Icon, Input, Select } from '../components/ui.jsx';
-import { useStore } from '../state/store.js';
+import { useActions } from '../state/store.js';
 import { createPortfolio, VIEWS } from '../core/portfolio.js';
 import { formatBytes } from '../core/util.js';
 import { api, baseName, readPathBytes, saveBytesAs } from './common.js';
 
 export default function PortfolioSheet() {
-  const { closeSheet, toast, busy, openBytes } = useStore();
+  const { closeSheet, toast, busy, openBytes } = useActions('closeSheet', 'toast', 'busy', 'openBytes');
   const [files, setFiles] = useState([]);     // [{ path, name, bytes, description }]
   const [title, setTitle] = useState('Portfolio');
   const [view, setView] = useState('D');

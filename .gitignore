@@ -8,3 +8,4 @@ public/tess/
 *.log
 .vite/
 electron/vendor/
+build/store-identity.json

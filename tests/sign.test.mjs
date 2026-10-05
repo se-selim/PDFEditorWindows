@@ -9,7 +9,7 @@ import path from 'node:path';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { generateKeyPairSync, X509Certificate } from 'node:crypto';
+import { generateKeyPairSync, X509Certificate, createHash } from 'node:crypto';
 
 const require = Module.createRequire(import.meta.url);
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -319,4 +319,128 @@ test('a revocation answer not signed by the issuing CA is rejected', async () =>
   assert.equal(res.checks[0].status, 'error');
   assert.match(res.checks[0].detail, /not signed by the certificate authority/);
   assert.notEqual(res.status, 'good');
+});
+
+// ── trusted timestamps (RFC 3161) ─────────────────────────────────────────────
+
+
+const A = forge.asn1, AC = A.Class, AT = A.Type;
+const seq = (...v) => A.create(AC.UNIVERSAL, AT.SEQUENCE, true, v);
+const set = (...v) => A.create(AC.UNIVERSAL, AT.SET, true, v);
+const oid = (o) => A.create(AC.UNIVERSAL, AT.OID, false, A.oidToDer(o).getBytes());
+const octets = (bytes) => A.create(AC.UNIVERSAL, AT.OCTETSTRING, false, Buffer.from(bytes).toString('binary'));
+const int = (n) => A.create(AC.UNIVERSAL, AT.INTEGER, false, A.integerToDer(n).getBytes());
+const nul = () => A.create(AC.UNIVERSAL, AT.NULL, false, '');
+const gtime = (d) => A.create(AC.UNIVERSAL, AT.GENERALIZEDTIME, false, A.dateToGeneralizedTime(d));
+const derOf = (x) => Buffer.from(A.toDer(x).getBytes(), 'binary');
+const SHA256 = '2.16.840.1.101.3.4.2.1';
+
+let tsaCache = null;
+function testTsa({ eku = true } = {}) {
+  if (eku && tsaCache) return tsaCache;
+  const { root, rootKeys } = testPki();
+  const keys = rsaPair();
+  const cert = issue({ cn: eku ? 'Test Timestamp Authority' : 'Not A TSA', keys, issuerCert: root, issuerKey: rootKeys.privateKey, serial: eku ? '0d' : '0e' });
+  if (eku) {
+    cert.setExtensions([...cert.extensions.filter((e) => e.name !== 'keyUsage'), { name: 'extKeyUsage', timeStamping: true, critical: true }, { name: 'keyUsage', digitalSignature: true, critical: true }]);
+    cert.sign(rootKeys.privateKey, forge.md.sha256.create());
+  }
+  const t = { cert, keys };
+  if (eku) tsaCache = t;
+  return t;
+}
+
+/** A real RFC 3161 token over `hash`, signed by the test TSA. */
+function makeToken(hash, { tsa = testTsa(), time = new Date(Date.now() - 3600000) } = {}) {
+  const tstInfo = derOf(seq(int(1), oid('1.2.3.4.5'), seq(seq(oid(SHA256), nul()), octets(hash)), int(42), gtime(time)));
+  const signedAttrs = [
+    seq(oid('1.2.840.113549.1.9.3'), set(oid('1.2.840.113549.1.9.16.1.4'))),
+    seq(oid('1.2.840.113549.1.9.4'), set(octets(createHash('sha256').update(tstInfo).digest()))),
+  ];
+  const md = forge.md.sha256.create();
+  md.update(A.toDer(set(...signedAttrs)).getBytes());
+  const sig = tsa.keys.privateKey.sign(md);
+  const certAsn1 = forge.pki.certificateToAsn1(tsa.cert);
+  const signerInfo = seq(
+    int(1),
+    seq(forge.pki.distinguishedNameToAsn1(tsa.cert.issuer), A.create(AC.UNIVERSAL, AT.INTEGER, false, forge.util.hexToBytes(tsa.cert.serialNumber))),
+    seq(oid(SHA256), nul()),
+    A.create(AC.CONTEXT_SPECIFIC, 0, true, signedAttrs),
+    seq(oid('1.2.840.113549.1.1.1'), nul()),
+    A.create(AC.UNIVERSAL, AT.OCTETSTRING, false, sig),
+  );
+  const signedData = seq(
+    int(3), set(seq(oid(SHA256), nul())),
+    seq(oid('1.2.840.113549.1.9.16.1.4'), A.create(AC.CONTEXT_SPECIFIC, 0, true, [octets(tstInfo)])),
+    A.create(AC.CONTEXT_SPECIFIC, 0, true, [certAsn1]),
+    set(signerInfo),
+  );
+  return derOf(seq(oid('1.2.840.113549.1.7.2'), A.create(AC.CONTEXT_SPECIFIC, 0, true, [signedData])));
+}
+
+/** An HTTP-less TSA: answers a TimeStampReq with a token over the requested hash. */
+const fakeTsa = (opts = {}) => async (url, body) => {
+  const req = A.fromDer(forge.util.createBuffer(Buffer.from(body).toString('binary')));
+  const hash = Buffer.from(req.value[1].value[1].value, 'binary');
+  const token = makeToken(opts.wrongHash ? Buffer.alloc(32) : hash, opts);
+  return Buffer.concat([Buffer.from([0x30]), lenBytes(derOf(seq(int(0))).length + token.length), derOf(seq(int(0))), token]);
+};
+const lenBytes = (n) => (n < 128 ? Buffer.from([n]) : n < 256 ? Buffer.from([0x81, n]) : Buffer.from([0x82, n >> 8, n & 255]));
+
+test('a signature with a trusted timestamp takes its time from the timestamp', async () => {
+  const { p12, rootX } = testPki();
+  const tsTime = new Date(Date.now() - 2 * 3600000);
+  const signed = await signing.signPdf(await samplePdf(), { p12Bytes: p12, passphrase: PASS, tsaUrl: 'http://tsa.test', tsaPost: fakeTsa({ time: tsTime }) });
+  const [sig] = signing.verify(signed, { anchors: [rootX] });
+  assert.equal(sig.signatureValid, true);
+  assert.equal(sig.documentUnmodified, true, 'adding the token did not touch the signed bytes');
+  assert.equal(sig.timestamp.valid, true, sig.timestamp.reason);
+  assert.equal(sig.timestamp.trusted, true, sig.timestamp.trustReason);
+  assert.equal(sig.timestamp.tsa, 'Test Timestamp Authority');
+  assert.equal(sig.timeSource, 'timestamp');
+  assert.equal(Math.floor(new Date(sig.signingTime).getTime() / 1000), Math.floor(tsTime.getTime() / 1000), 'recorded to the second');
+});
+
+test('a timestamp issued for other data is rejected and the claimed time is used', async () => {
+  const { p12, rootX } = testPki();
+  const signed = await signing.signPdf(await samplePdf(), { p12Bytes: p12, passphrase: PASS, tsaUrl: 'http://tsa.test', tsaPost: fakeTsa({ wrongHash: true }) });
+  const [sig] = signing.verify(signed, { anchors: [rootX] });
+  assert.equal(sig.timestamp.valid, false);
+  assert.match(sig.timestamp.reason, /different data/);
+  assert.equal(sig.timeSource, 'claimed');
+});
+
+test('a timestamp from a certificate without timestamping rights is not trusted', async () => {
+  const { p12, rootX } = testPki();
+  const signed = await signing.signPdf(await samplePdf(), { p12Bytes: p12, passphrase: PASS, tsaUrl: 'http://tsa.test', tsaPost: fakeTsa({ tsa: testTsa({ eku: false }) }) });
+  const [sig] = signing.verify(signed, { anchors: [rootX] });
+  assert.equal(sig.timestamp.valid, true);
+  assert.equal(sig.timestamp.trusted, false);
+});
+
+test('a document timestamp covers the signed bytes and detects later changes', async () => {
+  const { rootX } = testPki();
+  const { Signer } = require('@signpdf/utils');
+  const { pdflibAddPlaceholder } = require('@signpdf/placeholder-pdf-lib');
+  const signpdf = require('@signpdf/signpdf').default;
+  class TsaSigner extends Signer { async sign(data) { return makeToken(createHash('sha256').update(data).digest()); } }
+  const doc = await PDFDocument.load(await samplePdf());
+  pdflibAddPlaceholder({ pdfPage: doc.getPages()[0], reason: '', contactInfo: '', name: '', location: '', signatureLength: 8192, subFilter: 'ETSI.RFC3161', widgetRect: [0, 0, 0, 0] });
+  const staged = Buffer.from(await doc.save({ useObjectStreams: false }));
+  const stamped = await signpdf.sign(staged, new TsaSigner());
+  const [ts] = signing.verify(stamped, { anchors: [rootX] });
+  assert.equal(ts.kind, 'timestamp');
+  assert.equal(ts.documentUnmodified, true, ts.error);
+  assert.equal(ts.trust.status, 'trusted');
+  // flip one signed byte
+  const tampered = Buffer.from(stamped);
+  const at = tampered.indexOf('Service agreement');
+  tampered[at + 1] = 'X'.charCodeAt(0);
+  assert.equal(signing.verify(tampered, { anchors: [rootX] })[0].documentUnmodified, false);
+});
+
+test('an authority that refuses is reported, and nothing is signed', async () => {
+  const { p12 } = testPki();
+  const refuse = async () => derOf(seq(seq(int(2))));
+  await assert.rejects(signing.signPdf(await samplePdf(), { p12Bytes: p12, passphrase: PASS, tsaUrl: 'http://tsa.test', tsaPost: refuse }), /Timestamp failed: .*refused/);
 });

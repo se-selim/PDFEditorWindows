@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Callout, Empty, Field, Icon, Input, Select, TextArea } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useStore, useActive, useActions } from '../state/store.js';
 import { pageOp } from '../state/menuActions.js';
 import {
   auditDocument, autoTag, setLanguage, setTitle, setDisplayDocTitle,
@@ -57,7 +57,7 @@ function CheckRow({ check, onFix, busy }) {
 
 export default function AccessibilitySheet() {
   const tab = useActive();
-  const { closeSheet, toast, busy, openSheet, replaceBytes } = useStore();
+  const { closeSheet, toast, busy, openSheet, replaceBytes } = useActions('closeSheet', 'toast', 'busy', 'openSheet', 'replaceBytes');
   const ai = useStore((s) => s.settings.ai);
   const [locations, setLocations] = useState([]);
   const [suggesting, setSuggesting] = useState(new Set());

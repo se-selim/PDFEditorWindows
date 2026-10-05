@@ -1,12 +1,12 @@
 import React from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Callout } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 import { flattenActive } from '../state/menuActions.js';
 
 export default function FlattenSheet() {
   const tab = useActive();
-  const { closeSheet } = useStore();
+  const { closeSheet } = useActions('closeSheet');
   return (
     <Modal title="Flatten Annotations" icon="BadgeCheck" onClose={closeSheet} width={480}
       footer={<><Button onClick={closeSheet}>Cancel</Button><Button variant="primary" icon="BadgeCheck" onClick={async () => { closeSheet(); await flattenActive(); }}>Flatten</Button></>}>

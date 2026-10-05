@@ -169,7 +169,7 @@ export function setXmp(doc, xmp) {
  * blocker list means the output is NOT conforming, whatever it declares; the
  * UI must say so.
  */
-export async function convertToPdfA(bytes, { part = 2, title, author, loadFont } = {}) {
+export async function convertToPdfA(bytes, { part = 2, title, author, loadFont, fallbackTitle } = {}) {
   if (![2, 3].includes(part)) throw new Error('Choose PDF/A-2 or PDF/A-3.');
   const doc = await load(bytes);
   const ctx = doc.context;
@@ -244,7 +244,7 @@ export async function convertToPdfA(bytes, { part = 2, title, author, loadFont }
 
   // metadata — Info and XMP must say the same thing
   const now = new Date(Math.floor(Date.now() / 1000) * 1000);
-  const docTitle = (title ?? doc.getTitle() ?? '').trim() || 'Untitled document';
+  const docTitle = (title ?? doc.getTitle() ?? '').trim() || (fallbackTitle || '').trim() || 'Untitled document';
   const created = doc.getCreationDate() ? new Date(Math.floor(doc.getCreationDate().getTime() / 1000) * 1000) : now;
   const producer = 'PDF Editor';
   doc.setTitle(docTitle);

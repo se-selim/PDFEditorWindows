@@ -1,5 +1,5 @@
 import React from 'react';
-import { useStore, useActive } from '../state/store.js';
+import { useStore, useActive, useActions } from '../state/store.js';
 import { Icon, ColorSwatch, Slider, ProBadge } from './ui.jsx';
 import { launchTool, TOOLS } from '../tools/registry.js';
 import { pageOp, flattenActive, importComments, exportComments } from '../state/menuActions.js';
@@ -61,7 +61,7 @@ export default function Ribbon() {
 
 function QuickNav() {
   const tab = useActive();
-  const { prevPage, nextPage, zoomIn, zoomOut, setZoom, zoomFit, zoomWidth } = useStore();
+  const { prevPage, nextPage, zoomIn, zoomOut, setZoom, zoomFit, zoomWidth } = useActions('prevPage', 'nextPage', 'zoomIn', 'zoomOut', 'setZoom', 'zoomFit', 'zoomWidth');
   if (!tab?.pdf) return null;
   return (
     <div className="rb-quick">
@@ -78,7 +78,7 @@ function QuickNav() {
 }
 
 function HomeTab() {
-  const s = useStore();
+  const s = useActions('ui', 'openPath', 'saveTab', 'setUi', 'setTool', 'zoomIn', 'zoomOut', 'zoomFit', 'zoomWidth', 'setZoom', 'setDisplayMode', 'firstPage', 'prevPage', 'nextPage', 'lastPage', 'historyBack', 'historyForward', 'toggleBookmark');
   const tab = useActive();
   const has = !!tab?.pdf;
   const tool = s.ui.tool;
@@ -137,7 +137,7 @@ function HomeTab() {
 }
 
 function CommentTab() {
-  const s = useStore();
+  const s = useActions('ui', 'style', 'setTool', 'setStyle', 'openSheet', 'undo', 'redo', 'setUi');
   const tab = useActive();
   const has = !!tab?.pdf;
   const tool = s.ui.tool;
@@ -201,7 +201,7 @@ function CommentTab() {
 }
 
 function ViewTab() {
-  const s = useStore();
+  const s = useActions('ui', 'setUi', 'setDisplayMode', 'zoomIn', 'zoomOut', 'zoomFit', 'zoomWidth', 'settings', 'saveSettings');
   const tab = useActive();
   const has = !!tab?.pdf;
   const ui = s.ui;
@@ -241,7 +241,7 @@ function ViewTab() {
 }
 
 function DocumentTab() {
-  const s = useStore();
+  const s = useActions('toast', 'setUi', 'openSheet', 'saveTab');
   const tab = useActive();
   const has = !!tab?.pdf;
   return <>
@@ -296,7 +296,8 @@ function ConvertTab() {
       <Item icon="Images" label={'Images\nto PDF'} onClick={launch('imagesToPdf')} />
       <Item icon="Globe" label={'Webpage\nto PDF'} onClick={launch('webpage')} />
       <Item icon="FileText" label={'Markdown\nto PDF'} onClick={launch('markdown')} />
-      <Item icon="Camera" label={'Scan\nto PDF'} onClick={launch('camera')} />
+      <Item icon="ScanLine" label={'From\nScanner'} onClick={launch('scanner')} title="Scan pages from a flatbed or document-feeder scanner" />
+      <Item icon="Camera" label={'Scan\nto PDF'} onClick={launch('camera')} title="Photograph pages with a camera" />
     </Group>
     <Group title="Images">
       <Item icon="ImageDown" label={'Convert\nImages'} onClick={launch('imageConvert')} title="HEIC/WEBP/PNG/JPG/TIFF" />
@@ -333,6 +334,7 @@ function ToolsTab() {
       <Item icon="Wrench" label={'Repair\nPDF'} onClick={launch('repair')} pro />
       <Column>
         <Small icon="PieChart" label="Space usage" onClick={launch('spaceAudit')} disabled={!has} />
+        <Small icon="ListChecks" label="Action recipes" onClick={launch('recipes')} pro={!!proOf('recipes')} />
       </Column>
     </Group>
     <Group title="Standards">
@@ -361,7 +363,7 @@ function ToolsTab() {
 }
 
 function FormTab() {
-  const s = useStore();
+  const s = useActions('ui', 'setTool', 'setFieldType', 'openSheet', 'undo', 'saveTab');
   const tab = useActive();
   const has = !!tab?.pdf;
   const ui = s.ui;
@@ -396,7 +398,7 @@ function FormTab() {
 }
 
 function ProtectTab() {
-  const s = useStore();
+  const s = useActions('ui', 'setTool', 'toast', 'openSheet');
   const tab = useActive();
   const has = !!tab?.pdf;
   const marks = tab?.annots?.filter((a) => a.type === 'redact').length || 0;
@@ -421,7 +423,7 @@ function ProtectTab() {
 }
 
 function AITab() {
-  const s = useStore();
+  const s = useActions('settings', 'ui', 'requirePro', 'openSheet');
   const tab = useActive();
   const has = !!tab?.pdf;
   const ai = s.settings.ai;

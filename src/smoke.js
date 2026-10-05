@@ -6,7 +6,7 @@ import { writeAnnotations, flattenAnnotations } from './core/annotWriter.js';
 import { loadDocument } from './core/pdfEngine.js';
 import { sleep } from './core/util.js';
 
-export async function runSmoke({ outDir }) {
+export async function runSmoke({ outDir, check }) {
   const api = window.pdfEditor;
   const s = useStore.getState();
   window.addEventListener('error', (e) => console.error('[smoke window error]', e.message, e.error?.stack));
@@ -17,13 +17,181 @@ export async function runSmoke({ outDir }) {
     try { const r = await fn(); report.steps.push({ name, ok: true, info: r ?? null }); }
     catch (e) { report.errors.push({ name, error: e.message, stack: e.stack }); report.steps.push({ name, ok: false, error: e.message }); }
   };
+  if (check === 'store') {
+    await step('store-package-identity', async () => {
+      const info = await api.appInfo();
+      if (!info.packaged) throw new Error('Store checks must run against the packaged executable.');
+      const status = await api.shellStatus();
+      if (status.supported || !status.managedByStore) throw new Error('Store distribution marker was not preserved.');
+      return info;
+    });
+    await step('store-ignores-debug-pro-override', async () => {
+      const status = await api.licenseStatus();
+      if (status.isPro || status.license?.orderId === 'DEBUG') throw new Error('Packaged app accepted a debug entitlement.');
+      return status.source;
+    });
+    await step('store-privacy-without-document', async () => {
+      const text = await api.privacyPolicy();
+      if (!text.includes('Privacy Policy') || !text.includes('Optional AI')) throw new Error('Packaged privacy policy is missing.');
+      useStore.getState().openSheet('privacy');
+      await sleep(600);
+      if (!document.querySelector('.summary-pre')?.textContent.includes('Privacy Policy')) throw new Error('Privacy sheet did not open without a document.');
+      await api.smokeReport({ screenshot: 'store-privacy', steps: report.steps });
+      useStore.getState().closeSheet();
+    });
+    await step('store-preferences-hide-registry-controls', async () => {
+      useStore.getState().openSheet('preferences');
+      await sleep(600);
+      if (document.body.textContent.includes('Add to Explorer right-click menu')) throw new Error('Store edition exposes registry registration.');
+      useStore.getState().closeSheet();
+    });
+    for (const name of ['qpdf', 'soffice']) await step(`store-bundled-${name}`, async () => {
+      const location = (await api.locateHelper(name))?.path;
+      if (!location || !/[\\/]resources[\\/]helpers[\\/]/i.test(location)) throw new Error(`${name} was not found inside the package.`);
+      const result = await api.helperVersion(name);
+      if (!result) throw new Error(`${name} could not execute from the package.`);
+      return { location, version: result };
+    });
+    await step('store-free-document-editing', async () => {
+      const { PDFDocument } = await import('pdf-lib');
+      const document = await PDFDocument.create();
+      document.addPage([400, 400]);
+      const tab = await useStore.getState().openBytes(await document.save(), { name: 'store-check.pdf' });
+      await useStore.getState().replaceBytes(tab.id, (bytes) => ops.rotatePages(bytes, [0], 90), { label: 'Rotate' });
+      const loaded = await loadDocument(useStore.getState().active().bytes);
+      try { if ((await loaded.getPage(1)).rotate !== 90) throw new Error('Free rotate operation failed.'); }
+      finally { await loaded.destroy(); }
+      await api.smokeReport({ screenshot: 'store-document', steps: report.steps });
+    });
+    await api.smokeReport({ steps: report.steps, errors: report.errors, done: true });
+    return;
+  }
   const samples = (window.__SMOKE_FILES__ || (await api.listDir(outDir).catch(() => [])).filter((f) => /\.pdf$/i.test(f.name) && !/^(annotated|flattened|encrypted|invoice|pdfa-from-app)\.pdf$/i.test(f.name) && !/^signed/i.test(f.name)).map((f) => f.path).sort());
   await sleep(600);
   await api.smokeReport({ screenshot: '01-welcome', steps: report.steps });
   await sleep(400);
+  await step('modal-focus-and-tool-discovery', async () => {
+    const caller = document.querySelector('.welcome-actions button');
+    caller.focus();
+    const savedFavorites = useStore.getState().settings.favoriteTools;
+    const savedRecents = useStore.getState().settings.recentTools;
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }));
+    await sleep(200);
+    const dialog = document.querySelector('[role="dialog"]');
+    if (!dialog || !document.getElementById(dialog.getAttribute('aria-labelledby'))) throw new Error('Dialog has no accessible title');
+    const input = dialog.querySelector('input');
+    if (document.activeElement !== input) throw new Error('Tool search did not receive focus');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    if (!document.activeElement.classList.contains('tool-card')) throw new Error('ArrowDown did not focus a tool');
+    const star = dialog.querySelector('.tool-favorite');
+    star.click();
+    await sleep(100);
+    if (!useStore.getState().settings.favoriteTools.includes('merge')) throw new Error('Favorite was not saved');
+    const buttons = [...dialog.querySelectorAll('button:not(:disabled), input:not(:disabled)')].filter((el) => el.getClientRects().length);
+    buttons.at(-1).focus();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    if (document.activeElement !== buttons[0]) throw new Error('Tab escaped the dialog');
+    useStore.getState().setUi({ allTools: false });
+    await sleep(100);
+    if (document.activeElement !== caller) throw new Error('Dialog did not restore focus');
+    const { launchTool } = await import('./tools/registry.js');
+    launchTool('merge', useStore.getState());
+    await sleep(200);
+    if (useStore.getState().settings.recentTools[0] !== 'merge') throw new Error('Tool use was not recorded');
+    useStore.getState().closeSheet();
+    useStore.getState().saveSettings({ favoriteTools: savedFavorites, recentTools: savedRecents });
+    return { favorites: true, keyboard: true, focusTrap: true, focusRestoration: true };
+  });
+  await step('cancellation-ui', async () => {
+    const { abortable } = await import('./core/tasks.js');
+    const work = useStore.getState().busy('Cancellation check…', (update) => abortable(new Promise(() => {}), update.signal), { cancellable: true });
+    const outcome = work.then(() => 'completed', (error) => error.name);
+    await sleep(100);
+    const button = [...document.querySelectorAll('.busy-dialog button')].find((el) => el.textContent.includes('Cancel operation'));
+    if (!button) throw new Error('Cancel button is missing');
+    button.click();
+    if (await outcome !== 'AbortError') throw new Error('Cancellation did not reach processing');
+    await sleep(100);
+    if (useStore.getState().ui.busy) throw new Error('Cancelled operation left the overlay open');
+  });
   if (samples.length) {
     await step('open', async () => { const t = await s.openPath(samples[0]); if (!t) throw new Error('open failed'); return { pages: t.numPages }; });
+    await step('encrypted-recovery-ipc', async () => {
+      const tab = useStore.getState().active(), id = crypto.randomUUID();
+      try {
+        await api.recoveryWrite(id, { name: tab.name, bytes: tab.bytes, annots: [{ type: 'redact', page: 1, rect: [1, 2, 3, 4] }], password: 'recovery-test' });
+        const copy = await api.recoveryRead(id);
+        if (copy.bytes.length !== tab.bytes.length || copy.password !== 'recovery-test' || copy.annots[0].type !== 'redact') throw new Error('Recovery copy did not round-trip through encryption');
+        const listed = (await api.recoveryList()).find((item) => item.id === id);
+        if (!listed || listed.name !== tab.name) throw new Error('Recovery copy was not listed');
+        return { bytes: copy.bytes.length, pendingMarks: true };
+      } finally { await api.recoveryRemove(id); }
+    });
+    await step('compression-preserves-pending-annotations', async () => {
+      const { PDFDocument, StandardFonts } = await import('pdf-lib');
+      const { renderPageToCanvas } = await import('./core/pdfEngine.js');
+      const document = await PDFDocument.create();
+      const font = await document.embedFont(StandardFonts.Helvetica);
+      document.addPage([612, 792]).drawText('Compression check', { x: 72, y: 700, font, size: 18 });
+      // Incompressible fixture data makes the raster candidate win reliably.
+      const payload = new Uint8Array(128 * 1024);
+      crypto.getRandomValues(payload.subarray(0, 65536));
+      crypto.getRandomValues(payload.subarray(65536));
+      await document.attach(payload, 'fixture.bin');
+      const tab = await useStore.getState().openBytes(await document.save(), { name: 'pending-compression.pdf' });
+      try {
+        useStore.getState().addAnnot({ type: 'text', page: 1, rect: [100, 400, 450, 460], text: 'PENDING CHANGE', fontSize: 24, textColor: '#ff0000' });
+        useStore.getState().openSheet('compress');
+        let button;
+        const loadingEnd = Date.now() + 10000;
+        while (!button && Date.now() < loadingEnd) {
+          button = [...window.document.querySelectorAll('.modal button')].find((el) => el.textContent.trim() === 'Compress');
+          if (!button) await sleep(100);
+        }
+        if (!button) throw new Error('Compression action is missing');
+        button.click();
+        const end = Date.now() + 20000;
+        while (useStore.getState().tabs.find((item) => item.id === tab.id).docVersion === tab.docVersion && Date.now() < end) {
+          const error = useStore.getState().ui.toast;
+          if (error?.error) throw new Error(error.message);
+          await sleep(100);
+        }
+        const current = useStore.getState().tabs.find((item) => item.id === tab.id);
+        if (current.docVersion === tab.docVersion) throw new Error(`Compression did not finish: ${useStore.getState().ui.busy?.message || useStore.getState().ui.toast?.message || 'idle'}`);
+        const { canvas } = await renderPageToCanvas(await current.pdf.getPage(1));
+        try {
+          const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+          let red = 0;
+          for (let i = 0; i < pixels.length; i += 4) if (pixels[i] > 150 && pixels[i + 1] < 100 && pixels[i + 2] < 100) red++;
+          if (red < 100) throw new Error('Raster compression lost the pending annotation');
+          return { pendingAnnotationPixels: red, before: tab.bytes.length, after: current.bytes.length };
+        } finally { canvas.width = canvas.height = 0; }
+      } finally {
+        useStore.getState().closeSheet();
+        await useStore.getState().closeTab(tab.id, { force: true });
+      }
+    });
+    if (check === 'compression') { await api.smokeReport({ steps: report.steps, errors: report.errors, done: true }); return; }
     await sleep(1800);
+    // the invisible selectable text must sit exactly over the drawn text
+    await step('text-layer-aligned', async () => {
+      const t = useStore.getState().active();
+      const page = await t.pdf.getPage(1);
+      const spans = [...document.querySelectorAll('.page-wrap[data-page="1"] .textLayer span')].filter((e) => e.textContent.trim() && !e.querySelector('span'));
+      if (!spans.length) return 'no text on page 1';
+      const scale = Number(getComputedStyle(spans[0].parentElement.closest('.textLayer')).getPropertyValue('--scale-factor')) || 1;
+      const items = (await page.getTextContent()).items.filter((i) => i.str.trim());
+      const ratios = [];
+      spans.slice(0, 60).forEach((sp) => {
+        const it = items.find((i) => i.str === sp.textContent); if (!it) return;
+        const want = Math.hypot(it.transform[2], it.transform[3]) * scale;
+        if (want > 2) ratios.push(sp.getBoundingClientRect().height / want);
+      });
+      ratios.sort((a, b) => a - b);
+      const med = ratios[Math.floor(ratios.length / 2)];
+      if (!(med > 0.8 && med < 1.4)) throw new Error(`text layer height off: ${med?.toFixed(2)}x of the drawn text (${ratios.length} spans)`);
+      return { spans: ratios.length, medianRatio: +med.toFixed(2) };
+    });
     await api.smokeReport({ screenshot: '02-document', steps: report.steps });
     await sleep(300);
     const tab = useStore.getState().active();
@@ -89,7 +257,8 @@ export async function runSmoke({ outDir }) {
       const locked = document.querySelectorAll('.page-wrap[data-page="1"] .textedit-line.locked').length;
       const target = lines[Math.min(nth, lines.length - 1)];
       target.scrollIntoView({ block: 'center' });
-      target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+      // Alt+click edits one line even when it belongs to a paragraph
+      target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, altKey: true }));
       const input = await waitFor(() => document.querySelector('.textedit-input'));
       if (!input) throw new Error('clicking a line did not open the editor');
       const before = input.value;
@@ -117,6 +286,43 @@ export async function runSmoke({ outDir }) {
       const text = await pageText();
       if (text.includes('Edited by the smoke test 2026')) throw new Error('undo did not restore the text');
       return st.active().undo.length;
+    });
+    await step('edit-paragraph', async () => {
+      const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
+      const d = await PDFDocument.create();
+      const font = await d.embedFont(StandardFonts.TimesRoman);
+      const pg = d.addPage([612, 792]);
+      pg.drawText('Terms of service', { x: 72, y: 720, size: 18, font });
+      ['The customer agrees to pay all invoices within thirty days', 'of receipt. Late payments accrue interest at the rate set', 'out in the schedule.'].forEach((t, i) => pg.drawText(t, { x: 72, y: 680 - 16 * i, size: 13, font, color: rgb(0.1, 0.2, 0.5) }));
+      pg.drawText('Signed on behalf of the company', { x: 72, y: 500, size: 11, font });
+      const t = await useStore.getState().openBytes(await d.save(), { name: 'terms.pdf' });
+      useStore.getState().setTool('editText');
+      const line = await waitFor(() => [...document.querySelectorAll('.page-wrap[data-page="1"] .textedit-line.in-para')][0], 10000);
+      if (!line) throw new Error('no paragraph outlined');
+      line.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+      const area = await waitFor(() => document.querySelector('.textedit-area'));
+      if (!area) throw new Error('clicking a paragraph line did not open the paragraph editor');
+      const original = area.value;
+      const next = `${original} Disputed amounts must be raised in writing within ten business days, after which the invoice is treated as accepted.`;
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(area, next);
+      area.dispatchEvent(new Event('input', { bubbles: true }));
+      await sleep(300);
+      await api.smokeReport({ screenshot: '07d-edit-paragraph', steps: report.steps });
+      await sleep(300);
+      const version = useStore.getState().active().docVersion;
+      area.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      const changed = await waitFor(() => useStore.getState().active().docVersion > version, 15000);
+      if (!changed) throw new Error(`paragraph edit was not applied (${document.querySelector('.toast')?.textContent || 'no message'})`);
+      await sleep(900);
+      await api.smokeReport({ screenshot: '07e-edited-paragraph', steps: report.steps });
+      await sleep(300);
+      const page = await useStore.getState().active().pdf.getPage(1);
+      const got = (await page.getTextContent()).items.map((i) => i.str).join(' ').replace(/\s+/g, ' ');
+      if (!got.replace(/\s+/g, '').includes(next.replace(/\s+/g, ''))) throw new Error('pdf.js does not read the new paragraph');
+      if (!got.includes('Signed on behalf of the company')) throw new Error('text below the paragraph was lost');
+      useStore.getState().setTool('hand');
+      await useStore.getState().closeTab(t.id, { force: true });
+      return { original, lines: got.length };
     });
     await step('page-ops', async () => {
       const t = useStore.getState().active(); const b = t.bytes;
@@ -453,6 +659,147 @@ export async function runSmoke({ outDir }) {
       useStore.setState((s) => ({ settings: { ...s.settings, ai: savedAi } }));
     }
 
+    await step('recipes-ui', async () => {
+      const waitFor = async (fn, ms = 15000) => { const end = Date.now() + ms; let v; while (!(v = fn()) && Date.now() < end) await sleep(120); return v; };
+      const clickText = (sel, text) => { const el = [...document.querySelectorAll(sel)].find((b) => b.textContent.includes(text) && !b.disabled); if (!el) throw new Error(`no "${text}"`); el.click(); };
+      const realConfirm = window.confirm;
+      window.confirm = () => true;
+      try {
+        const st = useStore.getState();
+        const before = st.active();
+        const savedCount = (st.settings.recipes || []).length;
+        st.openSheet('recipes');
+        await waitFor(() => document.querySelector('.recipe-item'));
+        clickText('.recipe-item', 'Confidential draft');
+        await sleep(200);
+        clickText('.modal button', 'Run on open document');
+        const done = await waitFor(() => useStore.getState().active().docVersion > before.docVersion);
+        if (!done) throw new Error('the recipe did not change the document');
+        await waitFor(() => document.querySelector('.recipe-log'));
+        await sleep(300);
+        await api.smokeReport({ screenshot: '13-recipes', steps: report.steps });
+        await sleep(300);
+        const page = await useStore.getState().active().pdf.getPage(1);
+        const text = (await page.getTextContent()).items.map((i) => i.str).join(' ');
+        if (!/CONFIDENTIAL/.test(text) || !/Page 1 of/.test(text)) throw new Error(`watermark or page number missing: ${text.slice(0, 120)}`);
+        // make an editable copy, add a step, save, delete
+        clickText('.modal button', 'Duplicate to edit');
+        await waitFor(() => (useStore.getState().settings.recipes || []).length === savedCount + 1);
+        const add = document.querySelector('.recipe-body select');
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call([...document.querySelectorAll('.recipe-body select')].at(-1), 'stripMeta');
+        [...document.querySelectorAll('.recipe-body select')].at(-1).dispatchEvent(new Event('change', { bubbles: true }));
+        void add;
+        await waitFor(() => document.querySelectorAll('.recipe-step').length === 3);
+        clickText('.modal button', 'Save');
+        const saved = await waitFor(() => (useStore.getState().settings.recipes || []).find((r) => r.name === 'Confidential draft (copy)' && r.steps.length === 3));
+        if (!saved) throw new Error('the edited copy was not saved');
+        clickText('.modal button', 'Delete');
+        await waitFor(() => (useStore.getState().settings.recipes || []).length === savedCount);
+        useStore.getState().closeSheet();
+        await useStore.getState().undo();
+        return { steps: saved.steps.map((x) => x.type) };
+      } finally { window.confirm = realConfirm; }
+    });
+    await step('scanner-ui', async () => {
+      const waitFor = async (fn, ms = 60000) => { const end = Date.now() + ms; let v; while (!(v = fn()) && Date.now() < end) await sleep(200); return v; };
+      useStore.getState().openSheet('scanner');
+      const ready = await waitFor(() => document.querySelector('.modal select') || [...document.querySelectorAll('.modal .empty')].find((e) => /No scanners/.test(e.textContent)));
+      if (!ready) throw new Error('the scanner list never loaded');
+      const devices = await api.scanList();
+      await sleep(2500);                         // let the capability check finish
+      await api.smokeReport({ screenshot: '11i-scanner', steps: report.steps });
+      await sleep(300);
+      const info = { devices: devices.map((d) => d.name) };
+      // a real scan only when explicitly enabled — it operates the physical scanner
+      const enabled = (await api.listDir(outDir).catch(() => [])).some((f) => f.name === 'scan-enabled');
+      const flatbed = devices.find((d) => /ET-2720/.test(d.name)) || devices[0];
+      if (enabled && flatbed) {
+        const r = await api.scanAcquire({ deviceId: flatbed.id, dpi: 100, mode: 'gray', source: 'flatbed' });
+        const { imagesToPdf } = await import('./core/pdfOps.js');
+        const { PDFDocument } = await import('pdf-lib');
+        const pdf = await PDFDocument.load(await imagesToPdf(r.pages.map((p) => ({ bytes: new Uint8Array(p.bytes), type: p.type, dpi: r.dpi }))));
+        const { width, height } = pdf.getPages()[0].getSize();
+        info.scanned = { pages: r.pages.length, type: r.pages[0].type, pageInches: [+(width / 72).toFixed(2), +(height / 72).toFixed(2)] };
+      }
+      useStore.getState().closeSheet();
+      return info;
+    });
+    await step('redact-remove-content', async () => {
+      const { PDFDocument, StandardFonts } = await import('pdf-lib');
+      const waitFor = async (fn, ms = 15000) => { const end = Date.now() + ms; let v; while (!(v = fn()) && Date.now() < end) await sleep(120); return v; };
+      const d = await PDFDocument.create();
+      const font = await d.embedFont(StandardFonts.Helvetica);
+      const pg = d.addPage([612, 792]);
+      const line = 'Account 12345678 belongs to Jane Doe';
+      pg.drawText(line, { x: 72, y: 700, size: 14, font });
+      const x0 = 72 + font.widthOfTextAtSize('Account ', 14), x1 = x0 + font.widthOfTextAtSize('12345678', 14);
+      const t = await useStore.getState().openBytes(await d.save(), { name: 'account.pdf' });
+      useStore.getState().addAnnot({ type: 'redact', page: 1, rect: [x0 - 1, 696, x1 + 1, 714] });
+      useStore.getState().openSheet('applyRedactions');
+      const btn = await waitFor(() => [...document.querySelectorAll('.modal button')].find((b) => b.textContent.includes('Redact permanently')));
+      await sleep(200);
+      await api.smokeReport({ screenshot: '11g-apply-redactions', steps: report.steps });
+      await sleep(300);
+      const v = useStore.getState().active().docVersion;
+      btn.click();
+      if (!(await waitFor(() => useStore.getState().active().docVersion > v))) throw new Error('redaction was not applied');
+      await sleep(900);
+      await api.smokeReport({ screenshot: '11h-redacted', steps: report.steps });
+      await sleep(300);
+      const page = await useStore.getState().active().pdf.getPage(1);
+      const text = (await page.getTextContent()).items.map((i) => i.str).join(' ');
+      await useStore.getState().closeTab(t.id, { force: true });
+      if (/1234|5678/.test(text)) throw new Error(`redacted digits still readable: ${text}`);
+      if (!/Account/.test(text) || !/belongs to Jane Doe/.test(text)) throw new Error(`surrounding text was lost (page flattened?): "${text}"`);
+      return { textAfter: text.replace(/\s+/g, ' ').trim() };
+    });
+    await step('form-calculations-ui', async () => {
+      const { createFormFields } = await import('./core/formOps.js');
+      const { PDFDocument } = await import('pdf-lib');
+      const waitFor = async (fn, ms = 10000) => { const end = Date.now() + ms; let v; while (!(v = fn()) && Date.now() < end) await sleep(120); return v; };
+      const setSelect = (el, v) => { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, v); el.dispatchEvent(new Event('change', { bubbles: true })); };
+      const setInput = (el, v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); };
+      const d = await PDFDocument.create(); d.addPage([612, 792]);
+      const made = await createFormFields(await d.save(), ['Qty', 'Price', 'Total'].map((name, i) => ({ fieldType: 'text', name, page: 1, rect: [72, 700 - i * 40, 272, 724 - i * 40] })));
+      const t = await useStore.getState().openBytes(made.bytes, { name: 'order-form.pdf' });
+      // design: Total = Qty * Price, shown as currency
+      useStore.getState().openSheet('formDesigner');
+      const row = await waitFor(() => [...document.querySelectorAll('.form-row')].find((r) => r.querySelector('.form-name')?.textContent === 'Total'));
+      row.click();
+      const panel = await waitFor(() => [...document.querySelectorAll('.form-props')].find((p) => /Calculation/.test(p.textContent)));
+      if (!panel) throw new Error('no calculation panel');
+      const [kindSel, fmtSel] = panel.querySelectorAll('select');
+      setSelect(kindSel, 'sfn');
+      await sleep(150);
+      setSelect(fmtSel, 'currency');
+      await sleep(150);
+      setInput(await waitFor(() => panel.querySelector('input.mono')), 'Qty * Price');
+      await sleep(200);
+      await api.smokeReport({ screenshot: '11e-form-calc-design', steps: report.steps });
+      await sleep(300);
+      const v1 = useStore.getState().active().docVersion;
+      [...panel.querySelectorAll('button')].find((b) => b.textContent.includes('Apply calculation')).click();
+      if (!(await waitFor(() => useStore.getState().active().docVersion > v1))) throw new Error('calculation was not saved');
+      // fill: Qty 3, Price 2.5 → Total shows $7.50 before applying
+      useStore.getState().openSheet('formFill');
+      const inputs = await waitFor(() => { const f = [...document.querySelectorAll('.modal .field')]; return f.length >= 3 ? f : null; });
+      const byLabel = (l) => inputs.find((f) => f.querySelector('label, .field-label')?.textContent.startsWith(l))?.querySelector('input');
+      setInput(byLabel('Qty'), '3');
+      setInput(byLabel('Price'), '2.5');
+      await sleep(250);
+      const shown = byLabel('Total')?.value;
+      await api.smokeReport({ screenshot: '11f-form-calc-fill', steps: report.steps });
+      await sleep(300);
+      if (shown !== '$7.50') throw new Error(`calculated field shows "${shown}"`);
+      const v2 = useStore.getState().active().docVersion;
+      [...document.querySelectorAll('.modal button')].find((b) => b.textContent.trim() === 'Apply').click();
+      if (!(await waitFor(() => useStore.getState().active().docVersion > v2))) throw new Error('form was not filled');
+      const { listFormFields } = await import('./core/pdfOps.js');
+      const stored = (await listFormFields(useStore.getState().active().bytes)).find((f) => f.name === 'Total').value;
+      await useStore.getState().closeTab(t.id, { force: true });
+      if (stored !== '7.5') throw new Error(`stored value is "${stored}"`);
+      return { shown, stored };
+    });
     await step('form-appearance-ui', async () => {
       const { createFormFields, listFieldsDetailed } = await import('./core/formOps.js');
       const st = useStore.getState();
@@ -485,9 +832,9 @@ export async function runSmoke({ outDir }) {
       const { default: SheetHostMod } = { default: null };
       const ids = ['merge', 'split', 'compress', 'crop', 'pageLayout', 'overlay', 'convert', 'imagesToPdf', 'webpage', 'markdown',
         'exportImages', 'wordExport', 'imageConvert', 'extractImages', 'signature', 'stamp', 'insertImage', 'headerFooter',
-        'metadata', 'bookmarks', 'bates', 'formFill', 'formDesigner', 'flatten', 'annotSummary', 'accessibility', 'encrypt', 'unlock', 'digitalSign', 'searchRedact', 'measureScale', 'preflight', 'pdfa', 'pageLabels', 'spaceAudit', 'portfolio', 'webOptimize', 'repair', 'ocr',
+        'metadata', 'bookmarks', 'bates', 'formFill', 'formDesigner', 'flatten', 'annotSummary', 'accessibility', 'encrypt', 'unlock', 'digitalSign', 'searchRedact', 'measureScale', 'preflight', 'pdfa', 'pageLabels', 'spaceAudit', 'portfolio', 'recipes', 'scanner', 'webOptimize', 'repair', 'ocr',
         'qr', 'passwordGen', 'blankPage', 'invoice', 'aiAssistant', 'aiTools', 'aiSettings', 'batch', 'properties',
-        'license', 'paywall', 'preferences', 'shortcuts', 'about', 'thirdParty', 'gotoPage'];
+        'license', 'paywall', 'preferences', 'shortcuts', 'about', 'thirdParty', 'privacy', 'gotoPage'];
       const st = useStore.getState();
       const broken = [];
       const errors = [];

@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { useStore } from '../state/store.js';
+import { useStore, useActions } from '../state/store.js';
 import { Icon } from './ui.jsx';
 
 export default function TitleBar() {
   const tabs = useStore((s) => s.tabs);
   const activeId = useStore((s) => s.activeId);
-  const { setActive, closeTab, openPath, newTab, setUi } = useStore();
+  const { setActive, closeTab, openPath, newTab, setUi } = useActions('setActive', 'closeTab', 'openPath', 'newTab', 'setUi');
   const [max, setMax] = useState(false);
   const isMac = window.pdfEditor?.platform === 'darwin';
   useEffect(() => window.pdfEditor.onWindowState((s) => setMax(!!s.maximized)), []);

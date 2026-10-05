@@ -25,6 +25,8 @@ function register(onRecentsChanged) {
   ipcMain.handle('app:info', async () => ({
     version: app.getVersion(), platform: process.platform, arch: process.arch, electron: process.versions.electron, chrome: process.versions.chrome,
     userData: app.getPath('userData'), packaged: app.isPackaged,
+    supportUrl: require('../../package.json').storeSupportUrl || 'https://se-selim.github.io/PDFEditorApp/',
+    privacyPolicyUrl: require('../../package.json').storePrivacyPolicyUrl || null,
   }));
 }
 

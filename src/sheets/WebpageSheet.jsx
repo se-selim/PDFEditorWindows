@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Field, Input, Select, Checkbox, Radio, Callout } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 import { deliver } from './common.js';
 
 export default function WebpageSheet() {
   const tab = useActive();
-  const { closeSheet, toast, busy } = useStore();
+  const { closeSheet, toast, busy } = useActions('closeSheet', 'toast', 'busy');
   const [url, setUrl] = useState('https://');
   const [pageSize, setPageSize] = useState('A4');
   const [landscape, setLandscape] = useState(false);

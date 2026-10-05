@@ -1,0 +1,32 @@
+---
+import Layout from '../../layouts/Layout.astro';
+---
+<Layout title="Your purchase | PDF Editor" noindex={true}><div class="wrap"><section class="panel status-panel"><p class="eyebrow">YOUR ORDER</p><h1 id="order-title">Checking your payment.</h1><p id="order-status" role="status">We’ll show your license once your payment provider confirms the purchase.</p><div id="license-result" hidden><code class="license-code" id="license-key"></code><button class="button" id="copy-license">Copy license</button><p>Open PDF Editor → Help → Licence and paste the complete key.</p></div><p id="order-reference"></p><div class="actions"><a class="text-link" href="/download/">Get the app ↗</a><a class="text-link" href="/support/">Contact support ↗</a></div><noscript><p>Check your purchase email for the license. JavaScript is needed to show order status here.</p></noscript></section></div></Layout>
+<script>
+const status = document.querySelector<HTMLElement>('#order-status')!;
+const title = document.querySelector<HTMLElement>('#order-title')!;
+const params = new URLSearchParams(location.search);
+const token = params.get('token');
+history.replaceState({},'',location.pathname);
+async function run() {
+  if(token) {
+    const response = await fetch('/api/paypal/capture',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token})});
+    if(!response.ok) { const data=await response.json(); throw new Error(data.error || 'We could not confirm your PayPal payment. Check your email or contact support.'); }
+  }
+  for(let attempt=0;attempt<30;attempt++) {
+    const response=await fetch('/api/order'); const order=await response.json();
+    if(!response.ok) throw new Error(order.error);
+    document.querySelector('#order-reference')!.textContent=`Order reference: ${order.reference}`;
+    if(order.status==='paid' && order.license) {
+      title.textContent='Welcome to Pro.'; status.textContent=order.emailSent ? 'Your license is ready and has been emailed to you.' : 'Your license is ready. Email delivery is queued; you can copy it below now.';
+      document.querySelector('#license-key')!.textContent=order.license;
+      document.querySelector<HTMLElement>('#license-result')!.hidden=false; return;
+    }
+    if(order.status==='refunded') { title.textContent='This order was refunded.';status.textContent='Contact support if you have a question about this order.';return; }
+    await new Promise(resolve=>setTimeout(resolve,2000));
+  }
+  title.textContent='Still waiting for confirmation.';status.textContent='Payment confirmation is taking longer than usual. Your license will be emailed after confirmation. Please check your receipt before starting another purchase.';
+}
+run().catch(error=>{title.textContent='Let’s check your order.';status.textContent=error.message;});
+document.querySelector('#copy-license')?.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(document.querySelector('#license-key')!.textContent || '');status.textContent='License copied.';}catch{status.textContent='Select the license above and copy it manually.';}});
+</script>

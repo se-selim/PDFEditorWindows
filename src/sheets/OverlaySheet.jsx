@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Field, Select, Slider, Checkbox, Radio, FileDrop, Input } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 import { overlay } from '../core/pdfOps.js';
 import { st, deliver, suggestName, readPathBytes, baseName } from './common.js';
 import { parsePageRange } from '../core/util.js';
 
 export default function OverlaySheet() {
   const tab = useActive();
-  const { closeSheet, toast, busy } = useStore();
+  const { closeSheet, toast, busy } = useActions('closeSheet', 'toast', 'busy');
   const [file, setFile] = useState(null);
   const [opacity, setOpacity] = useState(0.5);
   const [align, setAlign] = useState('center');

@@ -7,9 +7,9 @@ export function Icon({ name, size = 16, className = '', ...rest }) {
   return <Cmp size={size} strokeWidth={1.8} className={`icon ${className}`} aria-hidden="true" {...rest} />;
 }
 
-export function Button({ children, variant = 'default', icon, size, className = '', loading, ...rest }) {
+export function Button({ children, variant = 'default', icon, size, className = '', loading, disabled, ...rest }) {
   return (
-    <button className={`btn btn-${variant} ${size ? `btn-${size}` : ''} ${className}`} disabled={loading || rest.disabled} {...rest}>
+    <button className={`btn btn-${variant} ${size ? `btn-${size}` : ''} ${className}`} disabled={loading || disabled} {...rest}>
       {loading ? <Icon name="Loader2" className="spin" /> : icon ? <Icon name={icon} /> : null}
       {children}
     </button>
@@ -26,7 +26,7 @@ export function Field({ label, hint, children, inline, className = '' }) {
   );
 }
 
-export function Input(props) { return <input className={`input ${props.className || ''}`} {...props} />; }
+export function Input({ className = '', ...props }) { return <input {...props} className={`input ${className}`} />; }
 export function TextArea(props) { return <textarea className={`input textarea ${props.className || ''}`} {...props} />; }
 export function Select({ options, value, onChange, ...rest }) {
   return (
@@ -88,7 +88,7 @@ export function Progress({ value, label }) {
   return (
     <div className="progress">
       {label && <div className="progress-label">{label}</div>}
-      <div className="progress-track"><div className="progress-bar" style={{ width: value == null ? '40%' : `${Math.round(value * 100)}%` }} className={value == null ? 'progress-bar indeterminate' : 'progress-bar'} /></div>
+      <div className="progress-track"><div style={{ width: value == null ? '40%' : `${Math.round(value * 100)}%` }} className={value == null ? 'progress-bar indeterminate' : 'progress-bar'} /></div>
     </div>
   );
 }

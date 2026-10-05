@@ -49,6 +49,8 @@ const S = {
   invoice: lazy(() => import('../sheets/InvoiceSheet.jsx')),
   aiAssistant: lazy(() => import('../sheets/AIAssistantSheet.jsx')),
   aiTools: lazy(() => import('../sheets/AIToolsSheet.jsx')),
+  recipes: lazy(() => import('../sheets/RecipesSheet.jsx')),
+  scanner: lazy(() => import('../sheets/ScannerSheet.jsx')),
   aiSettings: lazy(() => import('../sheets/AISettingsSheet.jsx')),
   batch: lazy(() => import('../sheets/BatchSheet.jsx')),
   properties: lazy(() => import('../sheets/PropertiesSheet.jsx')),
@@ -58,10 +60,11 @@ const S = {
   shortcuts: lazy(() => import('../sheets/ShortcutsSheet.jsx')),
   about: lazy(() => import('../sheets/AboutSheet.jsx')),
   thirdParty: lazy(() => import('../sheets/AboutSheet.jsx')),
+  privacy: lazy(() => import('../sheets/AboutSheet.jsx')),
   gotoPage: lazy(() => import('../sheets/GotoPageSheet.jsx')),
 };
 
-const NO_DOC_OK = new Set(['portfolio', 'merge', 'convert', 'imagesToPdf', 'webpage', 'markdown', 'imageConvert', 'unlock', 'repair', 'qr', 'passwordGen', 'camera', 'invoice', 'aiSettings', 'batch', 'license', 'paywall', 'preferences', 'shortcuts', 'about', 'thirdParty']);
+const NO_DOC_OK = new Set(['scanner', 'recipes', 'portfolio', 'merge', 'convert', 'imagesToPdf', 'webpage', 'markdown', 'imageConvert', 'unlock', 'repair', 'qr', 'passwordGen', 'camera', 'invoice', 'aiSettings', 'batch', 'license', 'paywall', 'preferences', 'shortcuts', 'about', 'thirdParty', 'privacy']);
 
 export default function SheetHost() {
   const sheet = useStore((s) => s.ui.sheet);

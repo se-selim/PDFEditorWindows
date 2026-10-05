@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useStore, useActive } from '../state/store.js';
+import { useStore, useActive, useActions } from '../state/store.js';
 import { CSS_UNITS, pdfjsLib } from '../core/pdfEngine.js';
 import { Icon } from './ui.jsx';
 import { uniqueFieldName, fieldTypeLabel } from '../core/formOps.js';
-import { pageLines, replaceLine } from '../core/textEdit.js';
+import { pageLayout, replaceLine, replaceParagraph } from '../core/textEdit.js';
 import { DEFAULT_SCALE, measurementOf, pathLengthPoints, polygonAreaPoints, formatLength, formatArea } from '../core/measure.js';
 
 const MARKUP_TOOLS = new Set(['highlight', 'underline', 'strikethrough']);
@@ -19,7 +19,7 @@ export default function Viewer() {
   const tab = useActive();
   const ui = useStore((s) => s.ui);
   const style = useStore((s) => s.style);
-  const { patchTab, setVisiblePage, addAnnot, setUi, selectAnnot, nextPage, prevPage } = useStore();
+  const { patchTab, setVisiblePage, addAnnot, setUi, selectAnnot, nextPage, prevPage } = useActions('patchTab', 'setVisiblePage', 'addAnnot', 'setUi', 'selectAnnot', 'nextPage', 'prevPage');
   const containerRef = useRef(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [pageSizes, setPageSizes] = useState(null);
@@ -188,7 +188,7 @@ export default function Viewer() {
 }
 
 function ReadingToolbar({ tab }) {
-  const s = useStore();
+  const s = useActions('historyBack', 'historyForward', 'prevPage', 'nextPage', 'zoomOut', 'zoomIn', 'setUi');
   return (
     <div className="reading-toolbar">
       <button onClick={s.historyBack} disabled={!(tab.historyIndex > 0)} title="Back"><Icon name="ChevronLeft" size={15} /></button>
@@ -230,7 +230,8 @@ function PageView({ tab, n, scale, width, height, tool, style, register, root })
       const vp = page.getViewport({ scale });
       const dpr = Math.min(3, window.devicePixelRatio || 1);
       const canvas = canvasRef.current; if (!canvas) return;
-      const rvp = page.getViewport({ scale: scale * dpr });
+      const pixelRatio = Math.min(dpr, Math.sqrt(16 * 1024 * 1024 / (vp.width * vp.height)));
+      const rvp = page.getViewport({ scale: scale * pixelRatio });
       canvas.width = Math.floor(rvp.width); canvas.height = Math.floor(rvp.height);
       canvas.style.width = `${Math.floor(vp.width)}px`; canvas.style.height = `${Math.floor(vp.height)}px`;
       const ctx = canvas.getContext('2d', { alpha: false });
@@ -274,10 +275,10 @@ function PageView({ tab, n, scale, width, height, tool, style, register, root })
   return (
     <div className="page-wrap" ref={wrapRef} data-page={n} style={{ width, height }}>
       <canvas ref={canvasRef} />
-      <div className="textLayer" ref={textRef} />
+      <div className="textLayer" ref={textRef} onPointerDown={(e) => { const tl = e.currentTarget; tl.classList.add('selecting'); window.addEventListener('pointerup', () => tl.classList.remove('selecting'), { once: true }); }} />
       <div className="search-layer">{hits.map((h, i) => <div key={i} className={`search-hit ${h.current ? 'current' : ''}`} style={{ left: h.x, top: h.y, width: h.w, height: h.h }} />)}</div>
       {viewport && <AnnotLayer tab={tab} n={n} viewport={viewport} tool={tool} style={style} wrapRef={wrapRef} scale={scale} />}
-      {viewport && tool === 'editText' && <TextEditLayer tab={tab} n={n} viewport={viewport} scale={scale} />}
+      {viewport && tool === 'editText' && <TextEditLayer tab={tab} n={n} viewport={viewport} />}
       {!viewport && <div className="page-loading"><Icon name="Loader2" size={18} className="spin" /></div>}
     </div>
   );
@@ -285,71 +286,112 @@ function PageView({ tab, n, scale, width, height, tool, style, register, root })
 
 // ── Editing existing text: outlines each line, click one to retype it ──────
 // Lines are read from the document bytes (not pdf.js), because the editor must
-// see exactly what it will rewrite.
-const lineCache = new WeakMap();   // bytes → Map(pageIndex → Promise<lines>)
-function linesFor(bytes, index) {
-  if (!lineCache.has(bytes)) lineCache.set(bytes, new Map());
-  const pages = lineCache.get(bytes);
-  if (!pages.has(index)) pages.set(index, pageLines(bytes, index).catch((e) => { console.warn('text lines', e); return []; }));
+// see exactly what it will rewrite. A click on a line that belongs to a
+// paragraph edits the whole paragraph (re-wrapped); Alt+click edits one line.
+const layoutCache = new WeakMap();   // bytes → Map(pageIndex → Promise<{ lines, paragraphs }>)
+function layoutFor(bytes, index) {
+  if (!layoutCache.has(bytes)) layoutCache.set(bytes, new Map());
+  const pages = layoutCache.get(bytes);
+  if (!pages.has(index)) pages.set(index, pageLayout(bytes, index).catch((e) => { console.warn('text layout', e); return { lines: [], paragraphs: [] }; }));
   return pages.get(index);
 }
 
-function TextEditLayer({ tab, n, viewport, scale }) {
-  const [lines, setLines] = useState(null);
-  const [editing, setEditing] = useState(null);   // { id, value }
+function TextEditLayer({ tab, n, viewport }) {
+  const [layout, setLayout] = useState(null);
+  const [editing, setEditing] = useState(null);   // { kind: 'line' | 'para', id, value }
   const busyRef = useRef(false);
   const inputRef = useRef(null);
-  const { replaceBytes, toast } = useStore();
+  const { replaceBytes, toast } = useActions('replaceBytes', 'toast');
 
   useEffect(() => {
     let alive = true;
-    setLines(null); setEditing(null);
-    linesFor(tab.bytes, n - 1).then((l) => { if (alive) setLines(l); });
+    setLayout(null); setEditing(null);
+    layoutFor(tab.bytes, n - 1).then((l) => { if (alive) setLayout(l); });
     return () => { alive = false; };
   }, [tab.bytes, n]);
-  useEffect(() => { if (editing) { inputRef.current?.focus(); inputRef.current?.select(); } }, [editing?.id]); // eslint-disable-line
+  useEffect(() => { if (editing) { inputRef.current?.focus(); if (editing.kind === 'line') inputRef.current?.select(); } }, [editing?.kind, editing?.id]); // eslint-disable-line
 
-  const box = (l) => {
-    const [ax, ay] = viewport.convertToViewportPoint(l.box[0], l.box[1]);
-    const [bx, by] = viewport.convertToViewportPoint(l.box[2], l.box[3]);
+  const paraOfLine = useMemo(() => {
+    const m = new Map();
+    for (const p of layout?.paragraphs || []) for (const id of p.lineIds) m.set(id, p);
+    return m;
+  }, [layout]);
+
+  const box = (b) => {
+    const [ax, ay] = viewport.convertToViewportPoint(b[0], b[1]);
+    const [bx, by] = viewport.convertToViewportPoint(b[2], b[3]);
     return { left: Math.min(ax, bx), top: Math.min(ay, by), width: Math.max(4, Math.abs(bx - ax)), height: Math.abs(by - ay) };
   };
 
   const commit = async () => {
     if (!editing || busyRef.current) return;
-    const line = lines.find((l) => l.id === editing.id);
+    const target = editing.kind === 'para' ? layout.paragraphs.find((p) => p.id === editing.id) : layout.lines.find((l) => l.id === editing.id);
     const value = editing.value;
-    if (!line || value.replace(/\s+/g, ' ').trim() === line.text) { setEditing(null); return; }
+    const same = editing.kind === 'para'
+      ? value.replace(/\s+/g, ' ').trim() === target?.text.replace(/\s+/g, ' ').trim() && !value.includes('\n')
+      : value.replace(/\s+/g, ' ').trim() === target?.text;
+    if (!target || same) { setEditing(null); return; }
     // Close the editor first so a blur during the save cannot commit twice
     busyRef.current = true;
     const pending = editing;
     setEditing(null);
     let info = null;
     try {
-      await replaceBytes(tab.id, async (b) => { info = await replaceLine(b, n - 1, line.id, value); return info.unchanged ? null : info.bytes; }, { label: 'Edit text' });
-      if (info?.substituted) toast(`The original font lacks some of these characters, so ${info.font} was used for this line`, { icon: 'info', ms: 5000 });
+      await replaceBytes(tab.id, async (b) => {
+        info = pending.kind === 'para' ? await replaceParagraph(b, n - 1, target.id, value) : await replaceLine(b, n - 1, target.id, value);
+        return info.unchanged ? null : info.bytes;
+      }, { label: pending.kind === 'para' ? 'Edit paragraph' : 'Edit text' });
+      if (info?.substituted) toast(`The original font lacks some of these characters, so ${info.font} was used`, { icon: 'info', ms: 5000 });
+      else if (pending.kind === 'para' && info?.added) toast(`The paragraph grew by ${info.added} line${info.added === 1 ? '' : 's'} — check it does not run into what follows.`, { icon: 'info', ms: 6000 });
     } catch (e) {
       toast(e.message || String(e), { error: true, ms: 6000 });
       setEditing(pending);
     } finally { busyRef.current = false; }
   };
 
-  if (!lines) return <div className="textedit-layer" />;
+  const start = (e, l) => {
+    e.preventDefault(); e.stopPropagation();
+    if (!l.editable || busyRef.current) return;
+    const para = !e.altKey && paraOfLine.get(l.id);
+    setEditing(para ? { kind: 'para', id: para.id, value: para.text } : { kind: 'line', id: l.id, value: l.text });
+  };
+
+  if (!layout) return <div className="textedit-layer" />;
+  const editingPara = editing?.kind === 'para' ? layout.paragraphs.find((p) => p.id === editing.id) : null;
   return (
     <div className="textedit-layer">
-      {lines.map((l) => {
-        const r = box(l);
-        if (editing?.id === l.id) {
+      {layout.lines.map((l) => {
+        const r = box(l.box);
+        if (editing?.kind === 'line' && editing.id === l.id) {
           return <input key={l.id} ref={inputRef} className="textedit-input" style={{ left: r.left - 2, top: r.top - 1, minWidth: r.width + 24, height: r.height + 2, fontSize: l.size * viewport.scale * 0.92 }}
             value={editing.value} spellCheck={false} size={Math.max(4, editing.value.length + 2)}
-            onChange={(e) => setEditing({ id: l.id, value: e.target.value })}
+            onChange={(e) => setEditing({ ...editing, value: e.target.value })}
             onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); commit(); } else if (e.key === 'Escape') setEditing(null); }}
             onBlur={commit} />;
         }
-        return <div key={l.id} className={`textedit-line ${l.editable ? '' : 'locked'}`} style={r}
-          title={l.editable ? 'Click to edit this line' : l.reason}
-          onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); if (l.editable && !busyRef.current) setEditing({ id: l.id, value: l.text }); }} />;
+        if (editingPara?.lineIds.includes(l.id)) return null;
+        const inPara = paraOfLine.has(l.id);
+        return <div key={l.id} className={`textedit-line ${l.editable ? '' : 'locked'} ${inPara ? 'in-para' : ''}`} style={r}
+          title={!l.editable ? l.reason : inPara ? 'Click to edit this paragraph · Alt+click to edit just this line' : 'Click to edit this line'}
+          onMouseDown={(e) => start(e, l)} />;
       })}
+      {editingPara && (() => {
+        const r = box(editingPara.box);
+        return (
+          <div className="textedit-para" style={{ left: r.left - 3, top: r.top - 3, width: r.width + 6 }}>
+            <textarea ref={inputRef} className="textedit-area" spellCheck={false}
+              style={{ fontFamily: /times|serif|roman|georgia|garamond|minion/i.test(editingPara.font || '') && !/sans/i.test(editingPara.font || '') ? '"Times New Roman", Times, serif' : /courier|mono|consol/i.test(editingPara.font || '') ? '"Courier New", monospace' : undefined, fontSize: editingPara.size * viewport.scale * 0.92, lineHeight: `${editingPara.leading * viewport.scale}px`, minHeight: r.height + 6 }}
+              value={editing.value}
+              onChange={(e) => setEditing({ ...editing, value: e.target.value })}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commit(); } else if (e.key === 'Escape') setEditing(null);
+              }}
+              onBlur={commit} />
+            <small className="textedit-hint">Paragraph · {editingPara.lineCount} lines · Enter to apply · Shift+Enter for a line break · Esc to cancel</small>
+          </div>
+        );
+      })()}
     </div>
   );
 }
@@ -369,7 +411,7 @@ function AnnotLayer({ tab, n, viewport, tool, style, wrapRef, scale }) {
   const selectedId = useStore((s) => s.ui.selectedAnnotId);
   const editingId = useStore((s) => s.ui.editingAnnotId);
   const placing = useStore((s) => s.ui.placing);
-  const { addAnnot, updateAnnot, removeAnnot, selectAnnot, setTool, setUi, toast, snapshotUndo, openSheet } = useStore();
+  const { addAnnot, updateAnnot, removeAnnot, selectAnnot, setTool, setUi, toast, snapshotUndo, openSheet } = useActions('addAnnot', 'updateAnnot', 'removeAnnot', 'selectAnnot', 'setTool', 'setUi', 'toast', 'snapshotUndo', 'openSheet');
   const [draft, setDraft] = useState(null);
   const [poly, setPoly] = useState(null);   // in-progress measurement: { type, points, cursor }
   const drag = useRef(null);
@@ -568,7 +610,7 @@ function AnnotLayer({ tab, n, viewport, tool, style, wrapRef, scale }) {
 }
 
 function AnnotToolbar({ a, vr }) {
-  const { removeAnnot, updateAnnot, setUi } = useStore();
+  const { removeAnnot, updateAnnot, setUi } = useActions('removeAnnot', 'updateAnnot', 'setUi');
   const editable = ['text', 'note', 'stamp'].includes(a.type);
   return (
     <div className="annot-toolbar" style={{ left: vr.x, top: Math.max(0, vr.y - 34) }} onPointerDown={(e) => e.stopPropagation()}>

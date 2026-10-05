@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Tabs, Field, Input, Select, Slider, ColorSwatch, Callout } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 import { addHeaderFooter, addWatermark } from '../core/pdfOps.js';
 import { pageOp } from '../state/menuActions.js';
 import { parsePageRange } from '../core/util.js';
 
 export default function HeaderFooterSheet() {
   const tab = useActive();
-  const { closeSheet } = useStore();
+  const { closeSheet } = useActions('closeSheet');
   const [mode, setMode] = useState('hf');
   const [header, setHeader] = useState('');
   const [footer, setFooter] = useState('Page {page} of {total}');

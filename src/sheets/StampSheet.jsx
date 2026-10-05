@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Field, Input, ColorSwatch, Slider } from '../components/ui.jsx';
-import { useStore } from '../state/store.js';
+import { useActions } from '../state/store.js';
 
 const PRESETS = [['APPROVED', '#16a34a'], ['REJECTED', '#dc2626'], ['CONFIDENTIAL', '#dc2626'], ['DRAFT', '#f97316'], ['FINAL', '#2563eb'], ['REVIEWED', '#7c3aed'], ['COMPLETED', '#16a34a'], ['FOR REVIEW', '#0891b2'], ['NOT APPROVED', '#dc2626'], ['VOID', '#6b7280'], ['PAID', '#16a34a'], ['COPY', '#6b7280'], ['URGENT', '#dc2626'], ['SIGNED', '#2563eb']];
 
 export default function StampSheet() {
-  const { closeSheet, setUi, setTool, toast } = useStore();
+  const { closeSheet, setUi, setTool, toast } = useActions('closeSheet', 'setUi', 'setTool', 'toast');
   const [text, setText] = useState('APPROVED');
   const [color, setColor] = useState('#16a34a');
   const [rotation, setRotation] = useState(0);

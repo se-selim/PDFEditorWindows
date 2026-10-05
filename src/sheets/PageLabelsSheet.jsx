@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Callout, Icon, Input, Select } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 import { pageOp } from '../state/menuActions.js';
 import { getPageLabels, setPageLabels, labelsFor, LABEL_STYLES } from '../core/structure.js';
 
@@ -11,7 +11,7 @@ const BOOK = (n) => (n >= 6
 
 export default function PageLabelsSheet() {
   const tab = useActive();
-  const { closeSheet, toast } = useStore();
+  const { closeSheet, toast } = useActions('closeSheet', 'toast');
   const [ranges, setRanges] = useState(null);
 
   useEffect(() => {

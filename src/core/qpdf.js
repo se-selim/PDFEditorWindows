@@ -1,6 +1,7 @@
 // qpdf-backed operations (compress lossless, linearize, repair, encrypt, decrypt).
 // Bytes go through temp files because qpdf is a separate process.
 const api = () => window.pdfEditor;
+import { checkpoint, runHelper } from './tasks.js';
 
 export async function qpdfAvailable() {
   const r = await api().locateHelper('qpdf');
@@ -14,16 +15,18 @@ async function withTemp(bytes, ext = 'pdf') {
   return { inPath, outPath, dir, cleanup: () => api().remove(dir).catch(() => {}) };
 }
 
-async function runQpdf(bytes, args, { password } = {}) {
+async function runQpdf(bytes, args, { password, signal } = {}) {
+  checkpoint(signal);
   const t = await withTemp(bytes);
   try {
     const full = [];
     if (password) full.push(`--password=${password}`);
     full.push(...args, t.inPath, t.outPath);
-    await api().runHelper('qpdf', full);
+    await runHelper(api(), 'qpdf', full, {}, signal);
     const out = await api().readFile(t.outPath);
+    checkpoint(signal);
     return new Uint8Array(out);
-  } finally { t.cleanup(); }
+  } finally { await t.cleanup(); }
 }
 
 export const compressLossless = (bytes, opts) => runQpdf(bytes, ['--recompress-flate', '--compression-level=9', '--object-streams=generate', '--optimize-images', '--remove-unreferenced-resources=yes'], opts);

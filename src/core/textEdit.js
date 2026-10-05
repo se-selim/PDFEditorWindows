@@ -15,10 +15,11 @@
 //   3. Every edit is verified by re-reading the page. If the old text survives,
 //      the new text is missing, or any other line changed, the edit is refused.
 //
-// Scope: one line at a time, horizontal text, fonts with known widths. Text
-// inside a form XObject is editable when that form is drawn in one place only;
-// a shared template, rotated text and paragraph reflow are out of scope and
-// reported as not editable rather than attempted.
+// Scope: a single line, or a paragraph re-wrapped (left-aligned) to its own
+// width; horizontal text, fonts with known widths. Text inside a form XObject
+// is editable when that form is drawn in one place only; a shared template and
+// rotated text are out of scope and reported as not editable rather than
+// attempted.
 import { PDFName, PDFDict, PDFArray, PDFNumber, PDFStream } from 'pdf-lib';
 import { Font as StdFont, FontNames, Encodings } from '@pdf-lib/standard-fonts';
 import { load, save } from './pdfOps.js';
@@ -316,11 +317,11 @@ const isForm = (obj) => obj instanceof PDFStream && nameStr(obj.dict.get(PDFName
  */
 export function interpretPage(doc, page) {
   const { content, readable } = pageContent(doc, page);
-  const run = { shows: [], sources: [], bt: -1, brk: 0 };
+  const run = { shows: [], sources: [], bt: -1, brk: 0, etEnd: new Map() };
   const source = { id: 0, kind: 'page', content, readable, resources: page.node.Resources(), uses: 1 };
   run.sources.push(source);
-  interpretStream(doc, source, { ctm: IDENTITY, Tc: 0, Tw: 0, Th: 1, TL: 0, font: null, Tfs: 0, Tr: 0, Ts: 0 }, run, 0);
-  return { shows: run.shows, sources: run.sources, content, readable };
+  interpretStream(doc, source, { ctm: IDENTITY, Tc: 0, Tw: 0, Th: 1, TL: 0, font: null, Tfs: 0, Tr: 0, Ts: 0, fill: { cs: null, color: null } }, run, 0);
+  return { shows: run.shows, sources: run.sources, content, readable, etEnd: run.etEnd };
 }
 
 function interpretStream(doc, source, gs0, run, depth) {
@@ -366,7 +367,7 @@ function interpretStream(doc, source, gs0, run, depth) {
       Tm = mul([1, 0, 0, 1, a, 0], Tm);
     }
     shows.push({
-      index: shows.length, op, source, segKey: `${run.bt}:${run.brk}`,
+      index: shows.length, op, source, segKey: `${run.bt}:${run.brk}`, bt: run.bt, fill: gs.fill,
       start: firstTok.start, end: opTok.end,
       fontKey: gs.font, codec, Tfs: gs.Tfs, Th: gs.Th, Tc: gs.Tc, Tw: gs.Tw, Ts: gs.Ts, Tr: gs.Tr,
       Tm: startTm, ctm: gs.ctm,
@@ -386,7 +387,11 @@ function interpretStream(doc, source, gs0, run, depth) {
       case 'Q': gs = stack.pop() || gs; break;
       case 'cm': { const a = nums(); if (a.length === 6 && a.every(Number.isFinite)) gs = { ...gs, ctm: mul(a, gs.ctm) }; break; }
       case 'BT': run.bt++; inText = true; Tm = IDENTITY; Tlm = IDENTITY; run.brk++; break;
-      case 'ET': inText = false; run.brk++; break;
+      case 'ET': inText = false; run.brk++; run.etEnd.set(run.bt, t.end); break;
+      // fill colour, kept as the operators that set it, so added text can match
+      case 'g': case 'rg': case 'k': gs = { ...gs, fill: { cs: null, color: operands.map((o) => o.value).concat(op).join(' ') } }; break;
+      case 'cs': gs = { ...gs, fill: { cs: operands.map((o) => o.value).concat(op).join(' '), color: null } }; break;
+      case 'sc': case 'scn': gs = { ...gs, fill: { ...gs.fill, color: operands.map((o) => o.value).concat(op).join(' ') } }; break;
       case 'Td': { const [tx, ty] = nums(); td(tx, ty); break; }
       case 'TD': { const [tx, ty] = nums(); gs = { ...gs, TL: -ty }; td(tx, ty); break; }
       case 'Tm': { const a = nums(); if (a.length === 6) { Tlm = a; Tm = a; run.brk++; } break; }
@@ -580,6 +585,93 @@ function addFont(doc, resources, fontRef) {
 
 const norm = (s) => s.replace(/\s+/g, ' ').trim();
 
+/** The font that will draw `text`: the line's own when it can, otherwise a standard substitute. */
+function chooseFont(doc, s0, text) {
+  const codec = s0.codec;
+  const codes = codec.encode(text, codec.subset ? observedCodes(doc, codec.ref) : null);
+  if (codes) return { drawKey: s0.fontKey, drawCodec: codec, substituted: false, fontLabel: codec.baseName };
+  const name = substituteName(codec);
+  const ctx = doc.context;
+  const fontRef = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: name, Encoding: 'WinAnsiEncoding' }));
+  const drawCodec = new FontCodec(doc, ctx.lookup(fontRef, PDFDict));
+  if (!drawCodec.encode(text, null)) throw new Error('Some of these characters cannot be written in this font or in a standard replacement font.');
+  return { drawKey: addFont(doc, s0.source.resources, fontRef), drawCodec, substituted: true, fontLabel: name };
+}
+
+/**
+ * Operator edits that replace a line's text with `codes` (drawn in drawKey)
+ * while leaving the text position after every segment exactly where it was.
+ * With `plainSpacing`, word spacing is switched off for the new text only —
+ * used when re-wrapping, where justified spacing no longer fits.
+ */
+function lineEdits(line, font, codes, { plainSpacing = false } = {}) {
+  const { drawKey, drawCodec } = font;
+  const s0 = line.segs[0].shows[0];
+  const spacing = plainSpacing && s0.Tw ? 0 : s0.Tw;
+  const newAdvance = codes.length ? advanceOf(drawCodec, codes, { Tfs: s0.Tfs, Th: s0.Th, Tc: s0.Tc, Tw: spacing }) : 0;
+  const edits = [];
+  line.segs.forEach((seg, k) => {
+    seg.shows.forEach((show, j) => {
+      let out = '';
+      if (j === 0) {
+        if (show.op === "'") out += 'T* ';
+        if (show.op === '"') out += `${fmt(show.aw)} Tw ${fmt(show.ac)} Tc T* `;
+        const back = seg.advance - (k === 0 ? newAdvance : 0);
+        if (k === 0 && codes.length) {
+          const swapFont = drawKey !== show.fontKey, swapTw = spacing !== show.Tw;
+          if (swapFont) out += `/${drawKey} ${fmt(show.Tfs)} Tf `;
+          if (swapTw) out += `${fmt(spacing)} Tw `;
+          out += `${hexOf(drawCodec.bytesFor(codes))} Tj `;
+          if (swapTw) out += `${fmt(show.Tw)} Tw `;
+          if (swapFont) out += `/${show.fontKey} ${fmt(show.Tfs)} Tf `;
+        }
+        if (Math.abs(back) > 1e-6 && show.Tfs && show.Th) out += `[${fmt(-(back * 1000) / (show.Tfs * show.Th))}] TJ`;
+      }
+      edits.push({ source: show.source, start: show.start, end: show.end, text: out.trim() });
+    });
+  });
+  return { edits, newAdvance };
+}
+
+/** Apply edits (replacements and insertions) to each stream they touch. */
+function writeEdits(doc, page, edits) {
+  const ctx = doc.context;
+  for (const src of new Set(edits.map((e) => e.source))) {
+    let content = src.content;
+    const mine = edits.filter((x) => x.source === src).sort((a, b) => b.start - a.start || b.end - a.end);
+    for (const e of mine) content = content.slice(0, e.start) + (e.start === e.end ? `\n${e.text}\n` : e.text) + content.slice(e.end);
+    if (src.kind === 'page') {
+      page.node.set(PDFName.of('Contents'), ctx.obj([ctx.register(ctx.flateStream(content))]));
+    } else {
+      const fresh = ctx.flateStream(content);
+      for (const [k, v] of src.stream.dict.entries()) if (!['/Length', '/Filter', '/DecodeParms'].includes(k.asString())) fresh.dict.set(k, v);
+      ctx.assign(src.ref, fresh);
+    }
+  }
+}
+
+const pieceKey = (g) => `${g.text}@${g.x.toFixed(1)},${g.y.toFixed(1)}`;
+
+/**
+ * Check a rewritten page: the expected new pieces are where they should be,
+ * and every piece of text outside the edited area is exactly as it was.
+ */
+async function verifyEdit(out, pageIndex, interp, editedSegs, expected) {
+  const pieces = (segs) => segs.filter((g) => g.text.trim()).map(pieceKey).sort();
+  const starts = new Set(editedSegs.map((g) => g.shows[0]));
+  const before = pieces(segmentsOf(interp.shows).filter((g) => !starts.has(g.shows[0])));
+  const outDoc = await load(out);
+  let after = segmentsOf(interpretPage(outDoc, outDoc.getPages()[pageIndex]).shows);
+  const problems = [];
+  for (const e of expected) {
+    const hit = after.find((g) => g.text === e.text && Math.abs(g.x - e.x) < 1 && Math.abs(g.y - e.y) < 1);
+    if (!hit) { problems.push('the new text did not appear where it should'); break; }
+    after = after.filter((g) => g !== hit);
+  }
+  if (JSON.stringify(pieces(after)) !== JSON.stringify(before)) problems.push('other text on the page would have moved or changed');
+  if (problems.length) throw new Error(`Edit refused: ${problems.join('; ')}. The document is unchanged.`);
+}
+
 /**
  * Replace the text of one line.
  *
@@ -600,76 +692,148 @@ export async function replaceLine(bytes, pageIndex, lineId, newText) {
   const text = String(newText).replace(/[\r\n\t]+/g, ' ');
   if (norm(text) === line.text) return { bytes, font: line.font, substituted: false, unchanged: true };
 
-  const lead = line.segs[0];
-  const s0 = lead.shows[0];
-  const codec = s0.codec;
-  const state = { Tfs: s0.Tfs, Th: s0.Th, Tc: s0.Tc, Tw: s0.Tw };
-
-  // 1. which font draws the new text
-  let codes = codec.encode(text, codec.subset ? observedCodes(doc, codec.ref) : null);
-  let drawKey = s0.fontKey, drawCodec = codec, substituted = false, fontLabel = codec.baseName;
-  if (!codes) {
-    const name = substituteName(codec);
-    const ctx = doc.context;
-    const fontRef = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: name, Encoding: 'WinAnsiEncoding' }));
-    drawKey = addFont(doc, s0.source.resources, fontRef);
-    drawCodec = new FontCodec(doc, ctx.lookup(fontRef, PDFDict));
-    codes = drawCodec.encode(text, null);
-    if (!codes) throw new Error('Some of these characters cannot be written in this line’s font or in a standard replacement font.');
-    substituted = true;
-    fontLabel = name;
-  }
-  const newAdvance = advanceOf(drawCodec, codes, state);
-
-  // 2. rewrite the operators, keeping every later text position where it was
-  const edits = [];
-  line.segs.forEach((seg, k) => {
-    seg.shows.forEach((show, j) => {
-      let out = '';
-      if (j === 0) {
-        if (show.op === "'") out += 'T* ';
-        if (show.op === '"') out += `${fmt(show.aw)} Tw ${fmt(show.ac)} Tc T* `;
-        const back = seg.advance - (k === 0 ? newAdvance : 0);
-        if (k === 0) {
-          if (drawKey !== show.fontKey) out += `/${drawKey} ${fmt(show.Tfs)} Tf `;
-          if (codes.length) out += `${hexOf(drawCodec.bytesFor(codes))} Tj `;
-          if (drawKey !== show.fontKey) out += `/${show.fontKey} ${fmt(show.Tfs)} Tf `;
-        }
-        if (Math.abs(back) > 1e-6 && show.Tfs && show.Th) out += `[${fmt(-(back * 1000) / (show.Tfs * show.Th))}] TJ`;
-      }
-      edits.push({ source: show.source, start: show.start, end: show.end, text: out.trim() });
-    });
-  });
-  // each stream the line touches (the page, or a form XObject) is rewritten on its own
-  const ctx = doc.context;
-  for (const src of new Set(edits.map((e) => e.source))) {
-    let content = src.content;
-    for (const e of edits.filter((x) => x.source === src).sort((a, b) => b.start - a.start)) content = content.slice(0, e.start) + e.text + content.slice(e.end);
-    if (src.kind === 'page') {
-      page.node.set(PDFName.of('Contents'), ctx.obj([ctx.register(ctx.flateStream(content))]));
-    } else {
-      const fresh = ctx.flateStream(content);
-      for (const [k, v] of src.stream.dict.entries()) if (!['/Length', '/Filter', '/DecodeParms'].includes(k.asString())) fresh.dict.set(k, v);
-      ctx.assign(src.ref, fresh);
-    }
-  }
+  const font = chooseFont(doc, line.segs[0].shows[0], text);
+  const codes = font.drawCodec.encode(text, null) || [];
+  const { edits, newAdvance } = lineEdits(line, font, codes);
+  writeEdits(doc, page, edits);
   const out = await save(doc);
 
-  // 3. verify against a fresh reading of the result, piece by piece: all text
-  //    outside the edited line must still say the same thing in the same place.
-  const pieces = (segs) => segs.filter((g) => g.text.trim()).map((g) => `${g.text}@${g.x.toFixed(1)},${g.y.toFixed(1)}`).sort();
-  const lineStarts = new Set(line.segs.map((g) => g.shows[0]));
-  const before = pieces(segmentsOf(interp.shows).filter((g) => !lineStarts.has(g.shows[0])));
-  const outDoc = await load(out);
-  const afterSegs = segmentsOf(interpretPage(outDoc, outDoc.getPages()[pageIndex]).shows);
-  const expected = text.trim() ? text : '';
-  const edited = expected ? afterSegs.find((g) => g.text === expected && Math.abs(g.x - line.x) < 1 && Math.abs(g.y - line.y) < 1) : null;
-  const after = pieces(afterSegs.filter((g) => g !== edited));
-  const problems = [];
-  if (expected && !edited) problems.push('the new text did not appear where the old text was');
-  if (JSON.stringify(after) !== JSON.stringify(before)) problems.push('other text on the page would have moved or changed');
-  if (problems.length) throw new Error(`Edit refused: ${problems.join('; ')}. The document is unchanged.`);
-
-  return { bytes: out, font: fontLabel, substituted, newAdvance, oldAdvance: line.segs.reduce((n, s) => n + s.advance, 0) };
+  await verifyEdit(out, pageIndex, interp, line.segs, text.trim() ? [{ text, x: line.x, y: line.y }] : []);
+  return { bytes: out, font: font.fontLabel, substituted: font.substituted, newAdvance, oldAdvance: line.segs.reduce((n, s) => n + s.advance, 0) };
 }
 
+// ── paragraphs ──────────────────────────────────────────────────────────────
+
+/**
+ * Consecutive lines that read as one paragraph: same font and size, the same
+ * left edge, and even line spacing. Only paragraphs of two or more editable
+ * lines are returned — a single line is edited as a line.
+ */
+export function paragraphsOf(lines) {
+  const fontOf = (l) => l.segs[0].shows[0].codec?.ref || l.segs[0].shows[0].fontKey;
+  const out = [];
+  let cur = null;
+  const close = () => { if (cur && cur.lines.length > 1) out.push(cur); cur = null; };
+  const ordered = [...lines].filter((l) => Math.abs(l.angle ?? 0) < 1.5).sort((a, b) => b.y - a.y || a.x - b.x);
+  for (const l of ordered) {
+    // a paragraph line carries words, not a single glyph (letter grids, tables of symbols)
+    if (!l.editable || !/\p{L}{2,}/u.test(l.text)) { close(); continue; }
+    const last = cur?.lines.at(-1);
+    const gap = last ? last.y - l.y : 0;
+    const fits = cur && fontOf(l) === cur.font && Math.abs(l.size - cur.size) < 0.5
+      && Math.abs(l.x - cur.x) <= cur.size * 0.6 && gap > cur.size * 0.8 && gap < cur.size * 2.4
+      && (cur.leading == null || Math.abs(gap - cur.leading) <= cur.size * 0.25);
+    if (fits) { cur.lines.push(l); cur.leading ??= gap; continue; }
+    // lines on the same baseline in another column do not break the current paragraph
+    if (cur && Math.abs(last.y - l.y) < 0.5) continue;
+    close();
+    cur = { font: fontOf(l), size: l.size, x: l.x, leading: null, lines: [l] };
+  }
+  close();
+  return out.map((p, id) => {
+    let text = '';
+    p.lines.forEach((l, i) => {
+      if (i && /[A-Za-z]-$/.test(text) && /^[a-z]/.test(l.text)) text = text.slice(0, -1);   // re-join a hyphenated word
+      else if (i) text += ' ';
+      text += l.text;
+    });
+    const xEnd = Math.max(...p.lines.map((l) => l.xEnd));
+    return {
+      id, text, lines: p.lines, lineIds: p.lines.map((l) => l.id),
+      x: p.x, width: xEnd - p.x, size: p.size, leading: p.leading,
+      box: [Math.min(...p.lines.map((l) => l.box[0])), Math.min(...p.lines.map((l) => l.box[1])), Math.max(...p.lines.map((l) => l.box[2])), Math.max(...p.lines.map((l) => l.box[3]))],
+    };
+  });
+}
+
+/** Break text into lines no wider than maxWidth, honouring explicit line breaks. */
+export function wrapText(text, widthOf, maxWidth) {
+  const out = [];
+  for (const para of String(text).replace(/\r\n?/g, '\n').split('\n')) {
+    const words = para.split(/[ \t]+/).filter(Boolean);
+    if (!words.length) { out.push(''); continue; }
+    let line = '';
+    for (const w of words) {
+      const candidate = line ? `${line} ${w}` : w;
+      if (!line || widthOf(candidate) <= maxWidth + 0.01) line = candidate;
+      else { out.push(line); line = w; }
+    }
+    out.push(line);
+  }
+  while (out.length > 1 && out.at(-1) === '') out.pop();
+  return out;
+}
+
+/** Lines and paragraphs of one page, for the editor overlay. */
+export async function pageLayout(bytes, pageIndex) {
+  const doc = await load(bytes);
+  const page = doc.getPages()[pageIndex];
+  if (!page) throw new Error('No such page.');
+  const lines = linesOf(interpretPage(doc, page), doc);
+  const paragraphs = paragraphsOf(lines).map(({ lines: ls, ...rest }) => ({ ...rest, lineCount: ls.length, font: ls[0].font }));
+  return { lines: lines.map(({ segs, ...rest }) => rest), paragraphs };
+}
+
+/**
+ * Replace a paragraph's text, re-wrapping it to the paragraph's width.
+ *
+ * The first lines are rewritten in place; extra lines are added below with
+ * the same font, size, colour and spacing; lines no longer needed are emptied.
+ * Text is set left-aligned. Everything outside the paragraph must stay put or
+ * the edit is refused.
+ */
+export async function replaceParagraph(bytes, pageIndex, paragraphId, newText) {
+  const doc = await load(bytes);
+  const page = doc.getPages()[pageIndex];
+  if (!page) throw new Error('No such page.');
+  const interp = interpretPage(doc, page);
+  const para = paragraphsOf(linesOf(interp, doc))[paragraphId];
+  if (!para) throw new Error('That paragraph no longer exists — the page may have changed.');
+  const text = String(newText).replace(/\t/g, ' ');
+  if (norm(text) === norm(para.text)) return { bytes, unchanged: true, lines: para.lines.length };
+
+  const first = para.lines[0].segs[0].shows[0];
+  const font = chooseFont(doc, first, text.replace(/\n/g, ' '));
+  const M = mul(first.Tm, first.ctm);
+  const toPage = Math.hypot(M[0], M[1]);                 // text-space advance → page units
+  const state = { Tfs: first.Tfs, Th: first.Th, Tc: first.Tc, Tw: 0 };
+  const widthOf = (s) => advanceOf(font.drawCodec, font.drawCodec.encode(s, null) || [], state) * toPage;
+  const wrapped = wrapText(text, widthOf, para.width);
+
+  const edits = [];
+  const expected = [];
+  const n = para.lines.length;
+  wrapped.slice(0, n).forEach((t, k) => {
+    edits.push(...lineEdits(para.lines[k], font, font.drawCodec.encode(t, null) || [], { plainSpacing: true }).edits);
+    if (t.trim()) expected.push({ text: t, x: para.lines[k].x, y: para.lines[k].y });
+  });
+  for (let k = wrapped.length; k < n; k++) edits.push(...lineEdits(para.lines[k], font, []).edits);
+
+  // lines beyond the original ones: a text object of their own right after the
+  // last line's, repeating its state so nothing else is affected
+  const extra = wrapped.slice(n);
+  if (extra.length) {
+    const last = para.lines[n - 1].segs[0].shows[0];
+    const lastM = mul(last.Tm, last.ctm);
+    const end = interp.etEnd.get(last.bt);
+    if (end == null) throw new Error('The paragraph cannot be extended here. Shorten the text to fit its lines.');
+    const step = para.leading / Math.abs(lastM[3] || 1);
+    const fill = [last.fill?.cs, last.fill?.color].filter(Boolean).join(' ');
+    const ops = extra.map((t, j) => {
+      const tm = mul([1, 0, 0, 1, 0, -step * (j + 1)], last.Tm);
+      const codes = font.drawCodec.encode(t, null) || [];
+      // added lines start at the last line's left edge, since they continue its text matrix
+      if (t.trim()) expected.push({ text: t, x: para.lines[n - 1].x, y: para.lines[n - 1].y - para.leading * (j + 1) });
+      return codes.length ? `${tm.map(fmt).join(' ')} Tm ${hexOf(font.drawCodec.bytesFor(codes))} Tj` : '';
+    }).filter(Boolean);
+    edits.push({
+      source: last.source, start: end, end,
+      text: `q ${fill} BT /${font.drawKey} ${fmt(last.Tfs)} Tf ${fmt(last.Tc)} Tc 0 Tw ${fmt(last.Th * 100)} Tz ${fmt(last.Tr)} Tr ${fmt(last.Ts)} Ts ${ops.join(' ')} ET Q`,
+    });
+  }
+
+  writeEdits(doc, page, edits);
+  const out = await save(doc);
+  await verifyEdit(out, pageIndex, interp, para.lines.flatMap((l) => l.segs), expected);
+  return { bytes: out, font: font.fontLabel, substituted: font.substituted, lines: wrapped.length, previousLines: n, added: Math.max(0, wrapped.length - n) };
+}

@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Callout, Checkbox, Empty, Field, Icon, Input, Select, TextArea } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useStore, useActive, useActions } from '../state/store.js';
 import { pageOp } from '../state/menuActions.js';
 import { pageLines } from '../core/pdfEngine.js';
 import {
   FIELD_TYPES, fieldTypeLabel, listFieldsDetailed, deleteFormFields,
   updateFormField, setTabOrder, detectFieldCandidates, uniqueFieldName,
 } from '../core/formOps.js';
+import { readCalculations, setCalculation, parseExpression } from '../core/formCalc.js';
 
 const ICON_OF = Object.fromEntries(FIELD_TYPES.map(([id, , icon]) => [id, icon]));
 
@@ -41,9 +42,10 @@ function PendingList({ pending, onPatch, onRemove }) {
 
 export default function FormDesignerSheet({ detect: detectOnOpen = false }) {
   const tab = useActive();
-  const { closeSheet, toast, busy, patchTab, updateAnnot, removeAnnot, goToPage } = useStore();
+  const { closeSheet, toast, busy, patchTab, updateAnnot, removeAnnot, goToPage } = useActions('closeSheet', 'toast', 'busy', 'patchTab', 'updateAnnot', 'removeAnnot', 'goToPage');
 
   const [existing, setExisting] = useState(null);
+  const [calcs, setCalcs] = useState({ fields: {}, order: [] });
   const [selected, setSelected] = useState(null);
   const [order, setOrder] = useState([]);
   const [orderPage, setOrderPage] = useState(tab?.page || 1);
@@ -53,7 +55,10 @@ export default function FormDesignerSheet({ detect: detectOnOpen = false }) {
 
   const reload = useCallback(async () => {
     if (!tab?.bytes) return;
-    try { setExisting(await listFieldsDetailed(tab.bytes)); }
+    try {
+      const [list, c] = await Promise.all([listFieldsDetailed(tab.bytes), readCalculations(tab.bytes).catch(() => ({ fields: {}, order: [] }))]);
+      setExisting(list); setCalcs(c);
+    }
     catch (e) { toast(`Could not read the form: ${e.message}`, { error: true }); setExisting([]); }
   }, [tab?.bytes, toast]);
 
@@ -115,6 +120,11 @@ export default function FormDesignerSheet({ detect: detectOnOpen = false }) {
     if (!selectedField) return;
     closeSheet();
     await pageOp('Edit field', (b) => updateFormField(b, selectedField.name, patch));
+  };
+  const applyCalc = async (opts) => {
+    if (!selectedField) return;
+    closeSheet();
+    await pageOp('Set calculation', (b) => setCalculation(b, selectedField.name, opts));
   };
   const removeExisting = async (name) => {
     const r = await window.pdfEditor.message({
@@ -184,6 +194,11 @@ export default function FormDesignerSheet({ detect: detectOnOpen = false }) {
       ))}
 
       {selectedField && <FieldProps field={selectedField} onApply={applyProps} />}
+      {selectedField?.type === 'text' && (
+        <CalcEditor field={selectedField} current={calcs.fields[selectedField.name]}
+          others={(existing || []).filter((f) => f.name !== selectedField.name && f.type === 'text').map((f) => f.name)}
+          onApply={applyCalc} />
+      )}
 
       {existing?.length > 1 && <>
         <h4 className="form-heading">Tab order</h4>
@@ -289,6 +304,74 @@ function FieldProps({ field, onApply }) {
           ...(isText ? { align, multiline, maxLength: maxLength === '' ? 0 : Number(maxLength) } : {}),
           ...lookPatch(),
         })}>Apply changes</Button>
+      </div>
+    </div>
+  );
+}
+
+const CALC_KINDS = [['none', 'No calculation'], ['SUM', 'Sum of fields'], ['PRD', 'Product of fields'], ['AVG', 'Average of fields'], ['MIN', 'Smallest of fields'], ['MAX', 'Largest of fields'], ['sfn', 'Formula']];
+const FORMAT_KINDS = [['none', 'As typed'], ['number', 'Number'], ['currency', 'Currency'], ['percent', 'Percentage'], ['date', 'Date'], ['phone', 'Phone number'], ['zip', 'ZIP code'], ['ssn', 'Social Security number']];
+const DATE_PATTERNS = [['mm/dd/yyyy', '09/23/2026'], ['dd/mm/yyyy', '23/09/2026'], ['yyyy-mm-dd', '2026-09-23'], ['mmm d, yyyy', 'Sep 23, 2026'], ['d mmmm yyyy', '23 September 2026']];
+
+/** Calculation and display format of a text field, written as Acrobat writes them. */
+function CalcEditor({ field, current, others, onApply }) {
+  const c = current?.calc, f = current?.format;
+  const initialKind = !c ? 'none' : c.type === 'simple' ? c.op : c.type === 'sfn' ? 'sfn' : 'custom';
+  const initialFormat = !f ? 'none' : f.type === 'number' ? (f.currency ? 'currency' : 'number') : f.type === 'special' ? ['zip', 'zip', 'phone', 'ssn'][f.kind] || 'none' : f.type === 'unsupported' ? 'none' : f.type;
+  const [kind, setKind] = useState(initialKind);
+  const [picked, setPicked] = useState(new Set(c?.type === 'simple' ? c.fields : []));
+  const [expr, setExpr] = useState(c?.type === 'sfn' ? c.expr : '');
+  const [fmt, setFmt] = useState(initialFormat);
+  const [decimals, setDecimals] = useState(f?.decimals ?? 2);
+  const [currency, setCurrency] = useState(f?.currency || '$');
+  const [pattern, setPattern] = useState(f?.pattern || 'mm/dd/yyyy');
+  const [readOnly, setReadOnly] = useState(true);
+  useEffect(() => { setKind(initialKind); setPicked(new Set(c?.type === 'simple' ? c.fields : [])); setExpr(c?.type === 'sfn' ? c.expr : ''); setFmt(initialFormat); }, [field.name]); // eslint-disable-line
+
+  let exprError = '';
+  if (kind === 'sfn' && expr.trim()) { try { parseExpression(expr, { sfn: true }); } catch (e) { exprError = e.message; } }
+
+  const build = () => {
+    const calc = kind === 'none' ? null : kind === 'custom' ? undefined : kind === 'sfn' ? { type: 'sfn', expr } : { type: 'simple', op: kind, fields: [...picked] };
+    const format = fmt === 'none' ? null
+      : fmt === 'number' ? { type: 'number', decimals: Number(decimals), currency: '' }
+      : fmt === 'currency' ? { type: 'number', decimals: Number(decimals), currency, prepend: true }
+      : fmt === 'percent' ? { type: 'percent', decimals: Number(decimals) }
+      : fmt === 'date' ? { type: 'date', pattern }
+      : { type: 'special', kind: { zip: 0, phone: 2, ssn: 3 }[fmt] };
+    return { calc, format, ...(calc ? { readOnly } : {}) };
+  };
+  const invalid = (kind !== 'none' && kind !== 'sfn' && kind !== 'custom' && picked.size === 0) || (kind === 'sfn' && (!expr.trim() || !!exprError));
+
+  return (
+    <div className="form-props">
+      <h4 className="form-heading">Calculation &amp; format</h4>
+      {kind === 'custom' && <Callout kind="warn">This field has a custom script this app does not run. Choose a calculation below to replace it, or leave it as it is.</Callout>}
+      <div className="row">
+        <Field label="Value" className="grow"><Select value={kind} onChange={setKind} options={kind === 'custom' ? [['custom', 'Keep the custom script'], ...CALC_KINDS] : CALC_KINDS} /></Field>
+        <Field label="Show as" className="grow"><Select value={fmt} onChange={setFmt} options={FORMAT_KINDS} /></Field>
+        {['number', 'currency', 'percent'].includes(fmt) && <Field label="Decimals"><Input type="number" min={0} max={6} value={decimals} onChange={(e) => setDecimals(e.target.value)} style={{ width: 70 }} /></Field>}
+        {fmt === 'currency' && <Field label="Symbol"><Input value={currency} onChange={(e) => setCurrency(e.target.value)} style={{ width: 60 }} /></Field>}
+        {fmt === 'date' && <Field label="Pattern"><Select value={pattern} onChange={setPattern} options={DATE_PATTERNS.map(([p, ex]) => [p, `${p}  (${ex})`])} /></Field>}
+      </div>
+      {['SUM', 'PRD', 'AVG', 'MIN', 'MAX'].includes(kind) && (
+        <Field label="Of these fields">
+          <div className="calc-fields">
+            {others.length ? others.map((n) => (
+              <Checkbox key={n} label={n} checked={picked.has(n)} onChange={(on) => setPicked((p) => { const x = new Set(p); if (on) x.add(n); else x.delete(n); return x; })} />
+            )) : <small className="muted">There are no other text fields yet.</small>}
+          </div>
+        </Field>
+      )}
+      {kind === 'sfn' && (
+        <Field label="Formula" hint={exprError || `Use field names with + − × ÷ and brackets, e.g. Qty * Price. Available: ${others.slice(0, 8).join(', ')}${others.length > 8 ? '…' : ''}`}>
+          <Input value={expr} onChange={(e) => setExpr(e.target.value)} placeholder="Qty * Price" className="mono" />
+        </Field>
+      )}
+      <div className="row">
+        {kind !== 'none' && kind !== 'custom' && <Checkbox label="Make the field read-only (people should not type over a calculated value)" checked={readOnly} onChange={setReadOnly} />}
+        <span style={{ flex: 1 }} />
+        <Button size="sm" variant="primary" disabled={invalid} onClick={() => onApply(build())}>Apply calculation</Button>
       </div>
     </div>
   );

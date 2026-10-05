@@ -1,14 +1,17 @@
 import React, { useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Icon, FileDrop, Radio } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 import { mergeDocuments } from '../core/pdfOps.js';
 import { api, st, readPathBytes, baseName, deliver } from './common.js';
 
-export default function MergeSheet() {
+export default function MergeSheet({ initialFiles = null }) {
   const tab = useActive();
-  const { closeSheet, toast, busy } = useStore();
-  const [files, setFiles] = useState(() => (tab?.pdf ? [{ name: tab.name, path: tab.path, fromTab: tab.id }] : []));
+  const { closeSheet, toast, busy } = useActions('closeSheet', 'toast', 'busy');
+  // files handed over from Explorer replace the default of "the open document"
+  const [files, setFiles] = useState(() => (initialFiles?.length
+    ? initialFiles.filter((p) => /.pdf$/i.test(p)).map((p) => ({ name: baseName(p), path: p }))
+    : tab?.pdf ? [{ name: tab.name, path: tab.path, fromTab: tab.id }] : []));
   const [mode, setMode] = useState('newTab');
   const add = (paths) => setFiles((f) => [...f, ...paths.filter((p) => /\.pdf$/i.test(p)).map((p) => ({ name: baseName(p), path: p }))]);
   const move = (i, d) => setFiles((f) => { const c = [...f]; const [x] = c.splice(i, 1); c.splice(i + d, 0, x); return c; });

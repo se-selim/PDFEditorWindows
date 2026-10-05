@@ -53,6 +53,7 @@ const TOOLS = {
 const quoteForCmd = (a) => (/^[\w./:\\-]+$/.test(a) ? a : `"${String(a).replace(/"/g, '""')}"`);
 
 const cache = new Map();
+const operations = new Map();
 
 function isExecutable(p) {
   try { fs.accessSync(p, fs.constants.X_OK); return fs.statSync(p).isFile(); } catch { return false; }
@@ -88,30 +89,49 @@ async function locate(name) {
   }
   if (!found) for (const p of spec.fallbacks) if (isExecutable(p)) { found = p; break; }
   if (!found) found = await whichSync(spec.whichName || (name === 'soffice' && isWin ? 'soffice.exe' : name));
+  // Windows' GUI launcher does not reliably wait for conversion or forward
+  // stdout. LibreOffice supplies a console launcher beside it for automation.
+  if (found && name === 'soffice' && isWin && /\.exe$/i.test(found)) {
+    const consoleLauncher = found.replace(/\.exe$/i, '.com');
+    if (isExecutable(consoleLauncher)) found = consoleLauncher;
+  }
   if (found) cache.set(name, found);
   return found;
 }
 
-function run(exe, args, { timeout = 180000, cwd, env, okCodes = [0, 3] } = {}) {
+function run(exe, args, { timeout = 180000, cwd, env, okCodes = [0, 3], signal } = {}) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new Error('Operation cancelled'));
     let out = '', err = '', done = false;
     // Node refuses to spawn .bat/.cmd directly (CVE-2024-27980); they need a shell
     const isScript = isWin && /\.(bat|cmd)$/i.test(exe);
     const child = isScript
       ? spawn(quoteForCmd(exe), args.map(quoteForCmd), { cwd, env: richEnv(env), windowsHide: true, shell: true })
       : spawn(exe, args, { cwd, env: richEnv(env), windowsHide: true });
+    const kill = () => {
+      if (isWin && child.pid) {
+        const taskkill = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
+        execFile(taskkill, ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, (error) => {
+          if (error) { try { child.kill('SIGKILL'); } catch {} }
+        });
+      }
+      else { try { child.kill('SIGKILL'); } catch {} }
+    };
+    const cleanup = () => { clearTimeout(timer); signal?.removeEventListener('abort', kill); };
+    signal?.addEventListener('abort', kill, { once: true });
     const timer = setTimeout(() => {
       if (done) return;
       done = true;
-      try { child.kill('SIGKILL'); } catch {}
+      kill(); cleanup();
       reject(new Error('The operation timed out.'));
     }, timeout);
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { err += d; });
-    child.on('error', (e) => { if (done) return; done = true; clearTimeout(timer); reject(new Error(e.message)); });
+    child.on('error', (e) => { if (done) return; done = true; cleanup(); reject(new Error(signal?.aborted ? 'Operation cancelled' : e.message)); });
     child.on('close', (code) => {
       if (done) return;
-      done = true; clearTimeout(timer);
+      done = true; cleanup();
+      if (signal?.aborted) return reject(new Error('Operation cancelled'));
       if (okCodes.includes(code)) resolve({ stdout: out, stderr: err, code });   // qpdf: 3 = warnings
       else reject(new Error(`${path.basename(exe)} failed (exit ${code}).\n${(err || out).slice(0, 600)}`));
     });
@@ -138,7 +158,16 @@ function register() {
     const p = await locate(name);
     return { path: p, displayName: TOOLS[name]?.displayName, hint: TOOLS[name]?.installHint };
   });
-  ipcMain.handle('helper:run', async (_e, name, args, opts) => runTool(name, args, opts));
+  ipcMain.handle('helper:run', async (event, name, args, opts = {}) => {
+    if (!opts.operationId) return runTool(name, args, opts);
+    const key = `${event.sender.id}:${opts.operationId}`;
+    const controller = new AbortController();
+    if (operations.has(key)) throw new Error('Operation is already running');
+    operations.set(key, controller);
+    try { return await runTool(name, args, { ...opts, signal: controller.signal }); }
+    finally { operations.delete(key); }
+  });
+  ipcMain.handle('helper:cancel', (event, id) => { operations.get(`${event.sender.id}:${id}`)?.abort(); });
   ipcMain.handle('helper:version', async (_e, name) => {
     try {
       const r = await runTool(name, ['--version'], { timeout: 20000 });

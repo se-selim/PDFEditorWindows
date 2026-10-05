@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Tabs, Field, Input, Select, Checkbox, Empty, Icon, ColorSwatch } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 import { decodeImage, removeWhiteBackground, trimTransparent } from '../core/images.js';
 import { api, readPathBytes } from './common.js';
 
@@ -11,7 +11,7 @@ const store = (l) => localStorage.setItem('pdfeditor.signatures', JSON.stringify
 
 export default function SignatureSheet() {
   const tab = useActive();
-  const { closeSheet, toast, setUi, setTool } = useStore();
+  const { closeSheet, toast, setUi, setTool } = useActions('closeSheet', 'toast', 'setUi', 'setTool');
   const [mode, setMode] = useState('draw');
   const [color, setColor] = useState('#1a237e');
   const [width, setWidth] = useState(2.5);

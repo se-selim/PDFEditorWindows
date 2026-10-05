@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Checkbox, Slider, Icon } from '../components/ui.jsx';
-import { useStore } from '../state/store.js';
+import { useActions } from '../state/store.js';
 import { api } from './common.js';
 
 function generate({ length, upper, lower, digits, symbols, ambiguous }) {
@@ -16,7 +16,7 @@ function generate({ length, upper, lower, digits, symbols, ambiguous }) {
 function strength(pw) { let classes = 0; if (/[a-z]/.test(pw)) classes++; if (/[A-Z]/.test(pw)) classes++; if (/\d/.test(pw)) classes++; if (/[^\w]/.test(pw)) classes++; const bits = pw.length * Math.log2(Math.max(2, classes * 24)); return bits < 40 ? [1, 'Weak'] : bits < 64 ? [2, 'Fair'] : bits < 90 ? [3, 'Strong'] : [4, 'Very strong']; }
 
 export default function PasswordGenSheet() {
-  const { closeSheet, toast } = useStore();
+  const { closeSheet, toast } = useActions('closeSheet', 'toast');
   const [o, setO] = useState({ length: 16, upper: true, lower: true, digits: true, symbols: true, ambiguous: true });
   const [pw, setPw] = useState('');
   useEffect(() => setPw(generate(o)), [o]);

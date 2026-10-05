@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useStore, useActive } from '../state/store.js';
+import { useStore, useActive, useActions } from '../state/store.js';
 import { Icon, Button, Select } from './ui.jsx';
 import { loadDocument, renderPageToCanvas, pageText, CSS_UNITS } from '../core/pdfEngine.js';
 import { diffWords } from 'diff';
@@ -80,7 +80,7 @@ export default function Compare() {
   const tab = useActive();
   const tabs = useStore((s) => s.tabs);
   const night = useStore((s) => s.ui.nightMode);
-  const { setUi, toast } = useStore();
+  const { setUi, toast } = useActions('setUi', 'toast');
   const [rightId, setRightId] = useState(() => tabs.find((t) => t.id !== tab.id && t.pdf)?.id || '');
   const [rightDoc, setRightDoc] = useState(null); // {pdf, name}
   const [zoom, setZoom] = useState(0.6);

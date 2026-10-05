@@ -2,14 +2,14 @@ import React, { useMemo, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Field, Input, Radio, Callout, Select } from '../components/ui.jsx';
 import { planOutlineSplit, partFileName } from '../core/structure.js';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 import { splitDocument, extractPages } from '../core/pdfOps.js';
 import { st, api, suggestName, saveBytesAs } from './common.js';
 import { parsePageRange, stripExt } from '../core/util.js';
 
 export default function SplitSheet({ preset }) {
   const tab = useActive();
-  const { closeSheet, toast, busy, openBytes } = useStore();
+  const { closeSheet, toast, busy, openBytes } = useActions('closeSheet', 'toast', 'busy', 'openBytes');
   const [mode, setMode] = useState(preset ? 'extract' : 'each');
   const [every, setEvery] = useState(2);
   const [ranges, setRanges] = useState(preset || `1-${Math.min(3, tab.numPages)}`);

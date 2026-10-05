@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Icon, FileDrop, Field, Select, Slider, Callout } from '../components/ui.jsx';
-import { useStore } from '../state/store.js';
+import { useActions } from '../state/store.js';
 import { decodeImage, encodeCanvas } from '../core/images.js';
 import { api, readPathBytes, baseName, stripExt } from './common.js';
 
 export default function ImageConvertSheet() {
-  const { closeSheet, toast, busy } = useStore();
+  const { closeSheet, toast, busy } = useActions('closeSheet', 'toast', 'busy');
   const [files, setFiles] = useState([]);
   const [fmt, setFmt] = useState('jpg');
   const [quality, setQuality] = useState(0.9);

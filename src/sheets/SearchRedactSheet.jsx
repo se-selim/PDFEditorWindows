@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Callout, Checkbox, Empty, Field, Icon, Input, Select, Tabs } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useStore, useActive, useActions } from '../state/store.js';
 import { findRedactionTargets, marksForMatches, REDACT_PATTERNS, buildMatcher, joinItems, matchesOnPage } from '../core/redact.js';
 import { parsePageRange } from '../core/util.js';
 import { complete, TOOLS_SYSTEM } from '../core/ai.js';
@@ -12,7 +12,7 @@ const LOCAL_PROVIDERS = new Set(['ollama']);
 
 export default function SearchRedactSheet() {
   const tab = useActive();
-  const { closeSheet, toast, patchTab, setUi, goToPage, openSheet } = useStore();
+  const { closeSheet, toast, patchTab, setUi, goToPage, openSheet } = useActions('closeSheet', 'toast', 'patchTab', 'setUi', 'goToPage', 'openSheet');
   const ai = useStore((s) => s.settings.ai);
   const [piiTypes, setPiiTypes] = useState(() => new Set(['name', 'address', 'email', 'phone', 'id', 'account', 'dob']));
   const [aiReady, setAiReady] = useState(null);
