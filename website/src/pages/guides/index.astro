@@ -1,0 +1,5 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { guides } from '../../content/pages.js';
+---
+<Layout title="PDF guides for Windows | PDF Editor" description="Practical guides for merging PDFs offline, recognizing scanned text, annotating documents, and signing PDFs on Windows."><section class="page-hero wrap"><p class="eyebrow">A LITTLE KNOW-HOW</p><h1>Less figuring out.<br /><span class="serif">More getting done.</span></h1><p class="lead">Short, practical guides for your next document task.</p></section><section class="page-content wrap guide-grid">{guides.map(guide=><a class="guide-card" href={`/guides/${guide.slug}/`}><p class="eyebrow">{guide.label}</p><h2>{guide.title}</h2><p>{guide.description}</p><span class="text-link">Read the guide ↗</span></a>)}</section></Layout>

@@ -1,0 +1,10 @@
+---
+import Layout from '../layouts/Layout.astro';
+const download = import.meta.env.PUBLIC_DOWNLOAD_URL;
+const version = import.meta.env.PUBLIC_RELEASE_VERSION;
+const store = import.meta.env.PUBLIC_STORE_URL;
+---
+<Layout title="Download PDF Editor for Windows" description="Get PDF Editor for Windows 10 and 11. Find release information, installation help, and free PDF tools.">
+<section class="page-hero wrap"><p class="eyebrow">A LITTLE LESS PAPERWORK STARTS HERE</p><h1>Meet your new<br /><span class="serif">desktop essential.</span></h1><p class="lead">PDF Editor for Windows 10 and 11. Free tools for everyday documents, with a seven-day trial of Pro.</p></section>
+<section class="page-content wrap"><div class="two-column"><div class="panel pro"><h2>Made for Windows.</h2><p>Windows 10 (version 2004 or later) or Windows 11. 64-bit x64 PC.</p>{download && version ? <><p>Current download: version {version}</p><a class="button" href={download}>Download for Windows ↓</a></> : <div class="notice">The public Windows download is being prepared. Check back here for the verified release.</div>}{store && <p><a class="text-link" href={store}>View in Microsoft Store ↗</a></p>}<p><a class="text-link" href="/changelog/">See what’s new ↗</a></p></div><div class="panel"><h2>From download to done.</h2><ol class="check-list"><li>Download the published installer from this page or the Store listing when available.</li><li>Install PDF Editor and open a document from your PC.</li><li>Start with annotations, signing, or organizing pages.</li><li>Already bought Pro? Open Help → Licence and paste your key.</li></ol><a class="text-link" href="/support/">Need a hand? ↗</a></div></div></section>
+</Layout>

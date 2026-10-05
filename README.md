@@ -24,6 +24,11 @@ same offline licence keys (one key unlocks both platforms).
 - Reading mode (distraction-free, floating toolbar) · Night mode · Light / Dark / Auto theme
 - Sidebar: thumbnails (drag to reorder, right-click menu), outline, bookmarks, search,
   annotations, attachments, layers (optional content groups)
+- Search tools with Ctrl+K; pin favorites, revisit recently used tools, and see OCR or
+  compression suggestions for the current document. Arrow keys navigate tool cards.
+- Closing the window checks every tab for unsaved changes. Encrypted local recovery
+  copies preserve unsaved edits and redaction selections after a crash; restored
+  documents open as separate unsaved copies. Configure recovery in Preferences.
 
 ### Annotations & Editing
 - Highlight, underline, strikethrough (drag over text)
@@ -44,7 +49,8 @@ opacity, alignment, under or over)
 ### Security
 - AES-256 / AES-128 encryption with open + owner passwords and permissions (qpdf)
 - Open password-protected PDFs, save an unlocked copy
-- Redaction: mark areas, then apply — affected pages are re-rendered so the content is gone
+- Redaction: mark areas, then remove supported content while preserving searchable
+  text and vectors; complex affected pages fall back to rasterization
 - Flatten annotations and forms into page content · Strip metadata
 
 ### Conversion
@@ -68,6 +74,10 @@ Bookmark / outline editor · Form filling (text, checkbox, radio, dropdown, list
 Annotation summary (Markdown / CSV / HTML) · Extract embedded images · Attachments ·
 Batch (rotate, watermark, merge, split, PNG export, compress, linearize, strip
 metadata, page numbers) · Print · Document properties
+
+OCR, compression, conversion, batch processing and redaction show cancellable progress.
+Cancellation preserves the open document; completed batch outputs remain in the output
+folder. Conversion uses temporary staging before publishing each completed file.
 
 ### Create
 Invoice generator with **Factur-X / ZUGFeRD** e-invoice XML (embedded as an associated
@@ -133,6 +143,10 @@ shows an install hint in any tool that needs one.
 
 ## Building the Windows installer
 
+For the Microsoft Store edition, follow [the Store release guide](docs/MICROSOFT-STORE.md).
+`npm run dist:store` produces an AppX package with your Partner Center identity;
+`npm run dist:store:test` creates a clearly marked packaging test build.
+
 ```powershell
 # 1. Stage the engines to bundle (qpdf ~5 MB, LibreOffice ~350 MB; -SkipLibreOffice for a small installer)
 .\scripts\fetch-helpers.ps1
@@ -175,6 +189,11 @@ Debug the purchase flow without waiting 7 days:
 `PDFEDITOR_DEBUG_ENTITLEMENT=free|trial|expired|pro npm start`.
 
 ## Project structure
+
+The independent marketing website and Stripe/PayPal checkout service are in
+[`website/`](website/README.md). See its README for local preview, payment-provider
+setup, license delivery, and deployment. Its dependencies and build are separate
+from the desktop app.
 
 ```
 electron/            main process

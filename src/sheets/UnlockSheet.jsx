@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Field, Input, Callout } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useStore, useActive, useActions } from '../state/store.js';
 import { decrypt } from '../core/qpdf.js';
 import { st, saveBytesAs, suggestName } from './common.js';
 
 export default function UnlockSheet({ pending, wrong }) {
   const tab = useActive();
   const helpers = useStore((s) => s.helpers);
-  const { closeSheet, toast, busy, openBytes } = useStore();
+  const { closeSheet, toast, busy, openBytes } = useActions('closeSheet', 'toast', 'busy', 'openBytes');
   const [pw, setPw] = useState('');
   // Mode 1: a locked file is being opened → ask for the password.
   if (pending) {

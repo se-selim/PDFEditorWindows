@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Field, Input, Select, Checkbox, Tabs, Callout } from '../components/ui.jsx';
-import { useStore } from '../state/store.js';
+import { useStore, useActions } from '../state/store.js';
 import AISettingsSheet from './AISettingsSheet.jsx';
 
 /** Explorer right-click commands: "Combine with PDF Editor", "Convert to PDF with PDF Editor". */
@@ -36,7 +36,7 @@ export default function PreferencesSheet() {
   const settings = useStore((s) => s.settings);
   const helpers = useStore((s) => s.helpers);
   const appInfo = useStore((s) => s.appInfo);
-  const { closeSheet, saveSettings, refreshHelpers, openSheet } = useStore();
+  const { closeSheet, saveSettings, refreshHelpers, openSheet } = useActions('closeSheet', 'saveSettings', 'refreshHelpers', 'openSheet');
   const [tab, setTab] = useState('general');
   const [ver, setVer] = useState({});
   const check = async () => { await refreshHelpers(); setVer({ qpdf: await window.pdfEditor.helperVersion('qpdf'), soffice: await window.pdfEditor.helperVersion('soffice') }); };
@@ -50,6 +50,8 @@ export default function PreferencesSheet() {
           <Field label="Default page display"><Select value={settings.defaultDisplayMode} onChange={(v) => saveSettings({ defaultDisplayMode: v })} options={[['continuous', 'Continuous'], ['single', 'Single page'], ['two', 'Two pages'], ['twoContinuous', 'Two pages continuous']]} /></Field>
         </div>
         <Field label="Annotation author name" hint="Written into every annotation you create"><Input value={settings.author} onChange={(e) => saveSettings({ author: e.target.value })} placeholder="Your name" /></Field>
+        <Checkbox label="Save encrypted recovery copies of unsaved documents" checked={settings.autoSave} onChange={(autoSave) => saveSettings({ autoSave })} />
+        <p className="muted small">Recovery copies are saved after edits and checked every 15 seconds. Original files are changed only when you save.</p>
         <Callout kind="info">Fit-width is applied when a document opens; the default zoom is used for “Actual size”-relative steps.</Callout>
         <ExplorerIntegration />
       </>}

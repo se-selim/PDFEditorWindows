@@ -1,14 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Field, Input, Select, Checkbox, Empty, Callout, TextArea } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 import { listFormFields } from '../core/pdfOps.js';
 import { readCalculations, recalculate, formatValue, fillForm } from '../core/formCalc.js';
 import { pageOp } from '../state/menuActions.js';
 
 export default function FormFillSheet() {
   const tab = useActive();
-  const { closeSheet, toast } = useStore();
+  const { closeSheet, toast } = useActions('closeSheet', 'toast');
   const [fields, setFields] = useState(null);
   const [values, setValues] = useState({});
   const [calcs, setCalcs] = useState({ fields: {}, order: [], unsupported: [] });

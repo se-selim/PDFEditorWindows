@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Callout, Checkbox, Empty, Field, Icon, Input, Select, TextArea } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useStore, useActive, useActions } from '../state/store.js';
 import { pageOp } from '../state/menuActions.js';
 import { pageLines } from '../core/pdfEngine.js';
 import {
@@ -42,7 +42,7 @@ function PendingList({ pending, onPatch, onRemove }) {
 
 export default function FormDesignerSheet({ detect: detectOnOpen = false }) {
   const tab = useActive();
-  const { closeSheet, toast, busy, patchTab, updateAnnot, removeAnnot, goToPage } = useStore();
+  const { closeSheet, toast, busy, patchTab, updateAnnot, removeAnnot, goToPage } = useActions('closeSheet', 'toast', 'busy', 'patchTab', 'updateAnnot', 'removeAnnot', 'goToPage');
 
   const [existing, setExisting] = useState(null);
   const [calcs, setCalcs] = useState({ fields: {}, order: [] });

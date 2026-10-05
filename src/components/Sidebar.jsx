@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useStore, useActive } from '../state/store.js';
+import { useStore, useActive, useActions } from '../state/store.js';
 import { Icon, ContextMenu, Empty, Checkbox } from './ui.jsx';
 import { renderThumbnail, getAttachments, getLayers, getAnnotationsList } from '../core/pdfEngine.js';
 import { deleteAnnotationsByIds } from '../core/annotWriter.js';
 import * as ops from '../core/pdfOps.js';
 import { pageOp } from '../state/menuActions.js';
 import { formatBytes, baseName } from '../core/util.js';
+import { LruCache } from '../core/cache.js';
 
 const PANELS = [['thumbnails', 'Pages', 'LayoutGrid'], ['outline', 'Outline', 'ListTree'], ['bookmarks', 'Bookmarks', 'Bookmark'], ['search', 'Search', 'Search'], ['annotations', 'Annotations', 'MessageSquare'], ['attachments', 'Attachments', 'Paperclip'], ['layers', 'Layers', 'Layers']];
 
@@ -34,7 +35,12 @@ export default function Sidebar() {
 }
 
 // ── Thumbnails with drag-reorder + context menu ─────────────────────────────
-const thumbCache = new Map();
+const thumbCache = new LruCache(256);
+useStore.subscribe((state, previous) => {
+  if (state.tabs === previous.tabs) return;
+  const versions = new Set(state.tabs.map((tab) => `${tab.id}:${tab.docVersion}`));
+  for (const key of thumbCache.keys()) if (!versions.has(key.slice(0, key.lastIndexOf(':')))) thumbCache.delete(key);
+});
 function Thumb({ tab, n, active, onClick, onContext, dragging, onDragStart, onDragOver, onDrop, onDragEnd }) {
   const ref = useRef(null);
   const [src, setSrc] = useState(() => thumbCache.get(`${tab.id}:${tab.docVersion}:${n}`) || null);
@@ -62,7 +68,7 @@ function Thumb({ tab, n, active, onClick, onContext, dragging, onDragStart, onDr
 
 function Thumbnails() {
   const tab = useActive();
-  const { goToPage, toast, openSheet } = useStore();
+  const { goToPage, toast, openSheet } = useActions('goToPage', 'toast', 'openSheet');
   const [menu, setMenu] = useState(null);
   const [drag, setDrag] = useState(null);
   const [over, setOver] = useState(null);
@@ -126,7 +132,7 @@ function Outline() {
 // ── User bookmarks ──────────────────────────────────────────────────────────
 function Bookmarks() {
   const tab = useActive();
-  const { goToPage, toggleBookmark } = useStore();
+  const { goToPage, toggleBookmark } = useActions('goToPage', 'toggleBookmark');
   return (
     <div className="bookmarks">
       <div className="panel-actions"><button className="btn btn-sm" onClick={() => toggleBookmark()}><Icon name={tab.bookmarks.includes(tab.page) ? 'BookmarkMinus' : 'BookmarkPlus'} size={13} /> {tab.bookmarks.includes(tab.page) ? 'Remove page ' : 'Bookmark page '}{tab.page}</button></div>
@@ -145,7 +151,7 @@ function Bookmarks() {
 function SearchPanel() {
   const tab = useActive();
   const focusSearch = useStore((s) => s.ui.focusSearch);
-  const { search, searchStep, goToPage, patchTab } = useStore();
+  const { search, searchStep, goToPage, patchTab } = useActions('search', 'searchStep', 'goToPage', 'patchTab');
   const [q, setQ] = useState(tab.search.query || '');
   const [cs, setCs] = useState(false);
   const [ww, setWw] = useState(false);
@@ -189,7 +195,7 @@ function SearchPanel() {
 const TYPE_ICON = { highlight: 'Highlighter', underline: 'Underline', strikethrough: 'Strikethrough', ink: 'Pencil', rect: 'Square', circle: 'Circle', line: 'Minus', arrow: 'MoveUpRight', text: 'Type', note: 'StickyNote', stamp: 'Stamp', image: 'Image', signature: 'PenLine', redact: 'EyeOff', Highlight: 'Highlighter', Underline: 'Underline', StrikeOut: 'Strikethrough', Ink: 'Pencil', Square: 'Square', Circle: 'Circle', Line: 'Minus', FreeText: 'Type', Text: 'StickyNote', Stamp: 'Stamp', Redact: 'EyeOff', FileAttachment: 'Paperclip', Caret: 'TextCursor', Polygon: 'Pentagon', PolyLine: 'Spline' };
 function Annotations() {
   const tab = useActive();
-  const { goToPage, selectAnnot, removeAnnot, openSheet, replaceBytes, busy, toast } = useStore();
+  const { goToPage, selectAnnot, removeAnnot, openSheet, replaceBytes, busy, toast } = useActions('goToPage', 'selectAnnot', 'removeAnnot', 'openSheet', 'replaceBytes', 'busy', 'toast');
   const selected = useStore((s) => s.ui.selectedAnnotId);
   const [existing, setExisting] = useState([]);
   useEffect(() => { let c = false; getAnnotationsList(tab.pdf).then((l) => !c && setExisting(l)).catch(() => {}); return () => { c = true; }; }, [tab.pdf, tab.docVersion]);
@@ -218,7 +224,7 @@ function Annotations() {
 // ── Attachments ─────────────────────────────────────────────────────────────
 function Attachments() {
   const tab = useActive();
-  const { replaceBytes, busy, toast } = useStore();
+  const { replaceBytes, busy, toast } = useActions('replaceBytes', 'busy', 'toast');
   const [list, setList] = useState([]);
   useEffect(() => { let c = false; getAttachments(tab.pdf).then((l) => !c && setList(l)).catch(() => setList([])); return () => { c = true; }; }, [tab.pdf, tab.docVersion]);
   const add = async () => {

@@ -1,16 +1,20 @@
 // Central application state (zustand). Tabs own document bytes + a pdf.js
 // document; every edit produces new bytes and an undo snapshot.
 import { create } from 'zustand';
+import { useShallow } from 'zustand/react/shallow';
 import { loadDocument, PasswordRequired, getOutline, searchDocument } from '../core/pdfEngine.js';
 import { writeAnnotations } from '../core/annotWriter.js';
 import { uid, baseName, toU8, friendlyError } from '../core/util.js';
+import { limitHistory } from '../core/history.js';
+import { checkpoint } from '../core/tasks.js';
+import { removeRecovery, flushRecovery } from './recovery.js';
 
 const api = () => window.pdfEditor;
 const UNDO_LIMIT = 50;
-const UNDO_BYTES_CAP = 700 * 1024 * 1024;
 
 const DEFAULT_SETTINGS = {
-  theme: 'auto', defaultZoom: 100, defaultDisplayMode: 'continuous', author: '', autoSave: false, showWelcomeTips: true,
+  theme: 'auto', defaultZoom: 100, defaultDisplayMode: 'continuous', author: '', autoSave: true, showWelcomeTips: true,
+  favoriteTools: [], recentTools: [],
   ai: { provider: 'anthropic', model: 'claude-opus-4-8', models: {}, customEndpoint: '', customRequiresKey: true },
 };
 
@@ -45,14 +49,26 @@ export const useStore = create((set, get) => ({
   openSheet(id, props = {}) { set((s) => ({ ui: { ...s.ui, sheet: { id, props }, allTools: false } })); },
   closeSheet() { set((s) => ({ ui: { ...s.ui, sheet: null } })); },
   toast(message, { error = false, ms = 3200, icon } = {}) {
+    if (/Operation cancelled|AbortError/.test(String(message))) { message = 'Operation cancelled'; error = false; }
     const id = uid();
     set((s) => ({ ui: { ...s.ui, toast: { id, message, error, icon } } }));
     setTimeout(() => set((s) => (s.ui.toast?.id === id ? { ui: { ...s.ui, toast: null } } : {})), ms);
   },
-  async busy(message, fn, { progress } = {}) {
-    set((s) => ({ ui: { ...s.ui, busy: { message, progress: progress ?? null } } }));
-    const update = (m, p) => set((s) => ({ ui: { ...s.ui, busy: { message: m ?? s.ui.busy?.message, progress: p ?? null } } }));
-    try { return await fn(update); }
+  async busy(message, fn, { progress, cancellable = false } = {}) {
+    if (get().ui.busy) throw new Error('Another operation is already running.');
+    const controller = new AbortController();
+    const cancel = cancellable ? () => {
+      controller.abort();
+      set((s) => ({ ui: { ...s.ui, busy: { ...s.ui.busy, message: 'Cancelling…', cancelling: true } } }));
+    } : null;
+    set((s) => ({ ui: { ...s.ui, busy: { message, progress: progress ?? null, cancel } } }));
+    const update = (m, p) => {
+      checkpoint(controller.signal);
+      set((s) => ({ ui: { ...s.ui, busy: { ...s.ui.busy, message: m ?? s.ui.busy?.message, progress: p ?? null } } }));
+    };
+    update.signal = controller.signal;
+    update.checkpoint = () => checkpoint(controller.signal);
+    try { const result = await fn(update); checkpoint(controller.signal); return result; }
     finally { set((s) => ({ ui: { ...s.ui, busy: null } })); }
   },
   saveSettings(patch) {
@@ -124,7 +140,11 @@ export const useStore = create((set, get) => ({
     return tab;
   },
 
-  patchTab(id, patch) { set((s) => ({ tabs: s.tabs.map((t) => (t.id === id ? { ...t, ...(typeof patch === 'function' ? patch(t) : patch) } : t)) })); },
+  patchTab(id, patch) { set((s) => {
+    const tabs = s.tabs.map((t) => (t.id === id ? { ...t, ...(typeof patch === 'function' ? patch(t) : patch) } : t));
+    const changed = tabs.find((t) => t.id === id), previous = s.tabs.find((t) => t.id === id);
+    return { tabs: changed && (changed.undo !== previous.undo || changed.redo !== previous.redo) ? limitHistory(tabs) : tabs };
+  }); },
 
   newTab() {
     const tab = { id: uid(), name: 'New Tab', path: null, bytes: null, pdf: null, numPages: 0, page: 1, zoom: 1, zoomMode: 'width', displayMode: 'continuous', annots: [], undo: [], redo: [], dirty: false, history: [], historyIndex: -1, bookmarks: [], search: { query: '', results: [], index: -1 }, outline: [], fileSize: 0, docVersion: 0, empty: true };
@@ -134,12 +154,17 @@ export const useStore = create((set, get) => ({
   setActive(id) { set((s) => ({ activeId: id, ui: { ...s.ui, selectedAnnotId: null } })); const t = get().active(); api().setTitle(t?.name ? `${t.name} — PDF Editor` : 'PDF Editor'); },
 
   async closeTab(id, { force = false } = {}) {
+    if (!force && get().ui.busy) { get().toast('Finish or cancel the running operation before closing a tab.'); return false; }
     const tab = get().tabs.find((t) => t.id === id);
     if (!tab) return true;
     if (!force && (tab.dirty || tab.annots.length)) {
       const r = await api().message({ type: 'question', message: `Save changes to “${tab.name}”?`, detail: 'Your changes will be lost if you don’t save them.', buttons: ['Save', 'Don’t Save', 'Cancel'], defaultId: 0, cancelId: 2 });
       if (r === 2) return false;
-      if (r === 0) { const ok = await get().saveTab(id); if (!ok) return false; }
+      if (r === 0) {
+        const ok = await get().saveTab(id);
+        const current = get().tabs.find((t) => t.id === id);
+        if (!ok || current?.dirty || current?.annots.length) return false;
+      }
     }
     try { tab.pdf?.destroy(); } catch {}
     set((s) => {
@@ -147,18 +172,56 @@ export const useStore = create((set, get) => ({
       const activeId = s.activeId === id ? (tabs.at(-1)?.id ?? null) : s.activeId;
       return { tabs, activeId, ui: { ...s.ui, compareMode: false } };
     });
+    await removeRecovery(tab.id);
+    if (tab.recoveryId) await removeRecovery(tab.recoveryId);
     return true;
   },
 
+  async requestClose() {
+    if (get().ui.busy) { get().toast('Finish or cancel the running operation before closing.'); return false; }
+    let allow = false;
+    get().setUi({ closing: true });
+    try {
+      for (const tab of get().tabs) {
+        if (!(tab.dirty || tab.annots.length)) continue;
+        get().setActive(tab.id);
+        const choice = await api().message({ type: 'question', message: `Save changes to “${tab.name}”?`,
+          detail: 'Your changes will be lost if you don’t save them.', buttons: ['Save', 'Don’t Save', 'Cancel'], defaultId: 0, cancelId: 2 });
+        if (choice === 2) return false;
+        if (choice === 0) {
+          if (!await get().saveTab(tab.id)) return false;
+          const current = get().tabs.find((t) => t.id === tab.id);
+          if (current?.dirty || current?.annots.length) return false;
+        }
+      }
+      await flushRecovery();
+      for (const tab of get().tabs) {
+        await removeRecovery(tab.id);
+        if (tab.recoveryId) await removeRecovery(tab.recoveryId);
+      }
+      allow = true;
+      return true;
+    } finally { if (!allow) get().setUi({ closing: false }); }
+  },
+
   /** Replace the active document bytes (structural edit). Pending annotations are committed first. */
-  async replaceBytes(id, produce, { label = 'Edit', keepPage = true, page } = {}) {
+  async replaceBytes(id, produce, { label = 'Edit', keepPage = true, page, signal, annots } = {}) {
+    checkpoint(signal);
     const tab = get().tabs.find((t) => t.id === id);
     if (!tab?.bytes) return null;
     let baseBytes = tab.bytes;
-    if (tab.annots.length) baseBytes = await writeAnnotations(tab.bytes, tab.annots, { author: get().settings.author });
+    const pending = annots ?? tab.annots;
+    if (pending.length) baseBytes = await writeAnnotations(tab.bytes, pending, { author: get().settings.author });
     const newBytes = typeof produce === 'function' ? await produce(baseBytes) : produce;
     if (!newBytes) return null;
+    checkpoint(signal);
     const pdf = await loadDocument(newBytes, tab.password);
+    const current = get().tabs.find((t) => t.id === id);
+    if (signal?.aborted || !current || current.bytes !== tab.bytes || current.annots !== tab.annots) {
+      await pdf.destroy();
+      checkpoint(signal);
+      throw new Error('The document changed while processing. Please run the operation again.');
+    }
     const undo = pushUndo(tab.undo, { bytes: tab.bytes, annots: tab.annots, page: tab.page, label });
     const oldPdf = tab.pdf;
     const nextPage = page ?? (keepPage ? Math.min(tab.page, pdf.numPages) : 1);
@@ -185,12 +248,20 @@ export const useStore = create((set, get) => ({
       if (!path) return false;
     }
     try {
-      const bytes = await get().busy('Saving…', async () => {
+      await get().busy('Saving…', async () => {
         if (tab.annots.length) await get().replaceBytes(tab.id, (b) => b, { label: 'Save annotations' });
-        return get().tabs.find((t) => t.id === tab.id).bytes;
+        const snapshot = get().tabs.find((t) => t.id === tab.id);
+        const bytes = snapshot.bytes;
+        await api().writeFile(path, bytes);
+        const current = get().tabs.find((t) => t.id === tab.id);
+        if (!current) return;
+        const unchanged = current.bytes === bytes && current.annots === snapshot.annots;
+        get().patchTab(tab.id, { path, name: baseName(path), dirty: !unchanged, fileSize: current.bytes.length });
+        if (unchanged) {
+          await removeRecovery(tab.id);
+          if (tab.recoveryId) await removeRecovery(tab.recoveryId);
+        }
       });
-      await api().writeFile(path, bytes);
-      get().patchTab(tab.id, { path, name: baseName(path), dirty: false, fileSize: bytes.length });
       api().recentsAdd(path).then((r) => set({ recents: r })).catch(() => {});
       api().setTitle(`${baseName(path)} — PDF Editor`);
       get().toast(`Saved ${baseName(path)}`, { icon: 'check' });
@@ -294,15 +365,8 @@ function nextZoom(z, dir) {
 }
 
 function pushUndo(stack, entry) {
-  const next = [...stack, entry].slice(-UNDO_LIMIT);
-  // cap memory: count distinct byte buffers
-  let total = 0; const seen = new Set();
-  for (let i = next.length - 1; i >= 0; i--) {
-    const b = next[i].bytes;
-    if (b && !seen.has(b)) { seen.add(b); total += b.length; }
-    if (total > UNDO_BYTES_CAP) return next.slice(i + 1);
-  }
-  return next;
+  entry = { ...entry, at: Date.now() };
+  return [...stack, entry].slice(-UNDO_LIMIT);
 }
 
 async function restore(get, set, which) {
@@ -310,7 +374,7 @@ async function restore(get, set, which) {
   const from = which === 'undo' ? t.undo : t.redo;
   if (!from.length) return;
   const entry = from.at(-1);
-  const current = { bytes: t.bytes, annots: t.annots, page: t.page, label: entry.label };
+  const current = { bytes: t.bytes, annots: t.annots, page: t.page, label: entry.label, at: Date.now() };
   let patch = { annots: entry.annots, dirty: true, page: entry.page ?? t.page };
   if (entry.bytes !== t.bytes) {
     const pdf = await loadDocument(entry.bytes, t.password);
@@ -327,5 +391,6 @@ async function restore(get, set, which) {
 }
 
 export const useActive = () => useStore((s) => s.tabs.find((t) => t.id === s.activeId) || null);
+export const useActions = (...keys) => useStore(useShallow((s) => Object.fromEntries(keys.map((key) => [key, s[key]]))));
 export const useHasDoc = () => useStore((s) => !!s.tabs.find((t) => t.id === s.activeId)?.pdf);
 export const st = () => useStore.getState();

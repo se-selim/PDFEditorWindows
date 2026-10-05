@@ -11,6 +11,7 @@
 // actions.
 const { ipcMain, app } = require('electron');
 const { execFile } = require('node:child_process');
+const { isStorePackage } = require('../distribution.cjs');
 
 const ROOT = 'HKCU\\Software\\Classes\\SystemFileAssociations';
 const CONVERTIBLE = ['.jpg', '.jpeg', '.png', '.bmp', '.gif', '.tif', '.tiff', '.webp', '.docx', '.doc', '.xlsx', '.xls', '.pptx', '.ppt', '.odt', '.ods', '.odp', '.rtf', '.txt', '.md', '.html', '.htm'];
@@ -31,6 +32,7 @@ function commandFor(action) {
 }
 
 async function register() {
+  if (isStorePackage()) throw new Error('Explorer right-click registration is unavailable in the Store edition. Use Open with PDF Editor instead.');
   if (process.platform !== 'win32') throw new Error('Explorer integration is only available on Windows.');
   for (const v of VERBS) {
     for (const ext of v.exts) {
@@ -46,6 +48,7 @@ async function register() {
 }
 
 async function unregister() {
+  if (isStorePackage()) throw new Error('Explorer right-click registration is managed separately from the Store edition.');
   for (const v of VERBS) {
     for (const ext of v.exts) {
       try { await reg(['delete', `${ROOT}\\${ext}\\shell\\${v.key}`, '/f']); } catch { /* not there */ }
@@ -55,6 +58,7 @@ async function unregister() {
 }
 
 async function status() {
+  if (isStorePackage()) return { supported: false, installed: false, managedByStore: true };
   if (process.platform !== 'win32') return { supported: false, installed: false };
   try {
     const out = await reg(['query', `${ROOT}\\.pdf\\shell\\PDFEditor.Combine\\command`, '/ve']);

@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Field, TextArea, Callout, Icon } from '../components/ui.jsx';
-import { useStore } from '../state/store.js';
+import { useStore, useActions } from '../state/store.js';
 import { PRO_PITCH } from '../core/license.js';
 
 export default function LicenseSheet() {
   const license = useStore((s) => s.license);
-  const { closeSheet, toast, refreshLicense } = useStore();
+  const { closeSheet, toast, refreshLicense } = useActions('closeSheet', 'toast', 'refreshLicense');
   const [key, setKey] = useState('');
   const [err, setErr] = useState('');
   const activate = async () => {

@@ -60,10 +60,11 @@ const S = {
   shortcuts: lazy(() => import('../sheets/ShortcutsSheet.jsx')),
   about: lazy(() => import('../sheets/AboutSheet.jsx')),
   thirdParty: lazy(() => import('../sheets/AboutSheet.jsx')),
+  privacy: lazy(() => import('../sheets/AboutSheet.jsx')),
   gotoPage: lazy(() => import('../sheets/GotoPageSheet.jsx')),
 };
 
-const NO_DOC_OK = new Set(['scanner', 'recipes', 'portfolio', 'merge', 'convert', 'imagesToPdf', 'webpage', 'markdown', 'imageConvert', 'unlock', 'repair', 'qr', 'passwordGen', 'camera', 'invoice', 'aiSettings', 'batch', 'license', 'paywall', 'preferences', 'shortcuts', 'about', 'thirdParty']);
+const NO_DOC_OK = new Set(['scanner', 'recipes', 'portfolio', 'merge', 'convert', 'imagesToPdf', 'webpage', 'markdown', 'imageConvert', 'unlock', 'repair', 'qr', 'passwordGen', 'camera', 'invoice', 'aiSettings', 'batch', 'license', 'paywall', 'preferences', 'shortcuts', 'about', 'thirdParty', 'privacy']);
 
 export default function SheetHost() {
   const sheet = useStore((s) => s.ui.sheet);

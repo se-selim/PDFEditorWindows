@@ -1,14 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Icon, Select, Field, Callout, Radio } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 import { imagesToPdf } from '../core/pdfOps.js';
 import { canvasToBytes } from '../core/util.js';
 import { deliver } from './common.js';
 
 export default function CameraSheet() {
   const tab = useActive();
-  const { closeSheet, toast, busy } = useStore();
+  const { closeSheet, toast, busy } = useActions('closeSheet', 'toast', 'busy');
   const video = useRef(null);
   const [devices, setDevices] = useState([]);
   const [deviceId, setDeviceId] = useState('');

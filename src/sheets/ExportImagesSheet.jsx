@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Field, Input, Select, Slider } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 import { renderPageToCanvas } from '../core/pdfEngine.js';
 import { encodeCanvas } from '../core/images.js';
 import { api, stripExt } from './common.js';
@@ -9,7 +9,7 @@ import { parsePageRange } from '../core/util.js';
 
 export default function ExportImagesSheet() {
   const tab = useActive();
-  const { closeSheet, toast, busy } = useStore();
+  const { closeSheet, toast, busy } = useActions('closeSheet', 'toast', 'busy');
   const [fmt, setFmt] = useState('png');
   const [dpi, setDpi] = useState(150);
   const [quality, setQuality] = useState(0.9);

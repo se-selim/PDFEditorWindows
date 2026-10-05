@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Icon, FileDrop, Field, Select, Radio, Input } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 import { imagesToPdf } from '../core/pdfOps.js';
 import { imageForPdf } from '../core/images.js';
 import { readPathBytes, baseName, deliver } from './common.js';
@@ -9,7 +9,7 @@ import { PAGE_SIZES } from '../core/util.js';
 
 export default function ImagesToPdfSheet({ initialFiles = [] }) {
   const tab = useActive();
-  const { closeSheet, toast, busy } = useStore();
+  const { closeSheet, toast, busy } = useActions('closeSheet', 'toast', 'busy');
   const [files, setFiles] = useState(initialFiles);
   const [pageSize, setPageSize] = useState('fit');
   const [margin, setMargin] = useState(0);

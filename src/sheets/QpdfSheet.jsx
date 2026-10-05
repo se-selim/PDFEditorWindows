@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Callout, Radio, FileDrop, Icon } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useStore, useActive, useActions } from '../state/store.js';
 import { linearize, repair, check } from '../core/qpdf.js';
 import { repairWithPdfLib } from '../core/pdfOps.js';
 import { st, deliver, suggestName, readPathBytes, baseName } from './common.js';
@@ -11,7 +11,7 @@ export default function QpdfSheet({ sheetId }) {
   const isRepair = sheetId === 'repair';
   const tab = useActive();
   const helpers = useStore((s) => s.helpers);
-  const { closeSheet, toast, busy, refreshHelpers } = useStore();
+  const { closeSheet, toast, busy, refreshHelpers } = useActions('closeSheet', 'toast', 'busy', 'refreshHelpers');
   const [mode, setMode] = useState(isRepair ? 'newTab' : 'replace');
   const [file, setFile] = useState(null);
   const [report, setReport] = useState(null);

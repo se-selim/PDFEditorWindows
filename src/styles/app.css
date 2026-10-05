@@ -462,3 +462,12 @@ code { font-family: var(--mono); font-size: 0.92em; background: var(--bg-3); pad
 .scan-page figcaption span { flex: 1; font-weight: 600; }
 .scan-page .icon-button { width: 24px; height: 24px; }
 .ok-text { color: var(--ok); font-weight: 600; font-size: 12px; } .pref-section { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 10px; }
+.tool-entry { position: relative; min-width: 0; }
+.tool-entry .tool-card { width: 100%; height: 100%; padding-right: 30px; }
+.tool-favorite { position: absolute; top: 6px; right: 5px; padding: 4px; border-radius: 4px; }
+.tool-favorite[aria-pressed="true"] { color: #d97706; }
+.tool-favorite[aria-pressed="true"] svg { fill: currentColor; }
+:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.busy-dialog .modal-close:disabled { display: none; }
+.busy-dialog .modal-body { display: grid; justify-items: center; gap: 12px; }
+.busy-dialog .progress-track { width: 100%; }

@@ -1,14 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Field, Input, Select, TextArea, ColorSwatch } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 import QRCode from 'qrcode';
 import { saveBytesAs, api } from './common.js';
 import { dataUrlToBytes } from '../core/util.js';
 
 export default function QrSheet() {
   const tab = useActive();
-  const { closeSheet, toast, setUi, setTool } = useStore();
+  const { closeSheet, toast, setUi, setTool } = useActions('closeSheet', 'toast', 'setUi', 'setTool');
   const [text, setText] = useState('https://');
   const [level, setLevel] = useState('M');
   const [dark, setDark] = useState('#000000'); const [light, setLight] = useState('#ffffff');

@@ -75,6 +75,10 @@ export function launchTool(id, store) {
   if (!tool) { console.warn('unknown tool', id); return; }
   const hasDoc = !!store.active()?.pdf;
   if (tool.needsDocument && !hasDoc) { store.toast('Open a PDF first', { error: true }); return; }
-  if (tool.pro) store.requirePro(tool.pro, () => tool.run(store));
-  else tool.run(store);
+  const run = () => {
+    if (store.saveSettings) store.saveSettings({ recentTools: [id, ...(store.settings?.recentTools || []).filter((item) => item !== id)].slice(0, 8) });
+    return tool.run(store);
+  };
+  if (tool.pro) return store.requirePro(tool.pro, run);
+  return run();
 }

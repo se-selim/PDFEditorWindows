@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Callout, Checkbox, Empty, Field, Icon, Select } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 import { api } from './common.js';
 
 const MODES = [['color', 'Colour'], ['gray', 'Greyscale'], ['bw', 'Black & white (smallest)']];
@@ -10,7 +10,7 @@ const clean = (e) => String(e?.message || e).replace(/^Error invoking remote met
 
 export default function ScannerSheet() {
   const tab = useActive();
-  const { closeSheet, toast, busy, openBytes, replaceBytes } = useStore();
+  const { closeSheet, toast, busy, openBytes, replaceBytes } = useActions('closeSheet', 'toast', 'busy', 'openBytes', 'replaceBytes');
   const [devices, setDevices] = useState(null);
   const [deviceId, setDeviceId] = useState('');
   const [caps, setCaps] = useState(null);

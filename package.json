@@ -1,6 +1,6 @@
 {
   "name": "pdf-editor-windows",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "A local-first PDF editor for Windows.",
   "author": "SK Systems LLC",
@@ -17,6 +17,11 @@
     "dist:win:unsigned": "npm run build && electron-builder --win",
     "dist:win:zip": "npm run build && electron-builder --win zip",
     "pack:win": "npm run build && electron-builder --win --dir",
+    "dist:store": "npm run assets && node scripts/build-store.mjs",
+    "dist:store:test": "npm run assets && node scripts/build-store.mjs --test",
+    "store:check": "node scripts/build-store.mjs --check",
+    "store:verify": "node scripts/verify-store.mjs",
+    "store:assets": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/generate-store-assets.ps1",
     "dist": "npm run build && electron-builder",
     "license:genkey": "node scripts/license-tool.mjs genkey",
     "license:fulfil": "node scripts/license-tool.mjs fulfil",
@@ -34,6 +39,7 @@
       "dist/**/*",
       "electron/**/*",
       "resources/THIRD-PARTY-LICENSES.txt",
+      "resources/PRIVACY.txt",
       "package.json",
       "!node_modules/**/*",
       "!**/*.map"
@@ -49,6 +55,10 @@
       {
         "from": "resources/THIRD-PARTY-LICENSES.txt",
         "to": "THIRD-PARTY-LICENSES.txt"
+      },
+      {
+        "from": "resources/PRIVACY.txt",
+        "to": "PRIVACY.txt"
       }
     ],
     "asar": true,
@@ -101,7 +111,7 @@
     "diff": "^9.0.0",
     "docx": "^9.7.1",
     "electron": "^44.4.5",
-    "electron-builder": "^26.0.12",
+    "electron-builder": "26.15.3",
     "heic-convert": "^2.1.0",
     "jszip": "^3.10.2",
     "lucide-react": "^1.47.0",

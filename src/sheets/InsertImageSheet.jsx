@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Empty, Slider } from '../components/ui.jsx';
-import { useStore } from '../state/store.js';
+import { useActions } from '../state/store.js';
 import { decodeImage } from '../core/images.js';
 import { api, readPathBytes, baseName } from './common.js';
 
 export default function InsertImageSheet() {
-  const { closeSheet, setUi, setTool, toast } = useStore();
+  const { closeSheet, setUi, setTool, toast } = useActions('closeSheet', 'setUi', 'setTool', 'toast');
   const [img, setImg] = useState(null);
   const [width, setWidth] = useState(200);
   const pick = async () => { const [p] = (await api().openFiles({ kind: 'images' })) || []; if (!p) return; try { const c = await decodeImage(await readPathBytes(p), p); setImg({ canvas: c, name: baseName(p) }); } catch (e) { toast(e.message, { error: true }); } };

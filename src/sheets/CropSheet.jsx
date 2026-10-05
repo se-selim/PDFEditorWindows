@@ -1,14 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Checkbox, Callout } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 import { renderPageToCanvas } from '../core/pdfEngine.js';
 import { cropPage, resetCrop } from '../core/pdfOps.js';
 import { pageOp } from '../state/menuActions.js';
 
 export default function CropSheet() {
   const tab = useActive();
-  const { closeSheet } = useStore();
+  const { closeSheet } = useActions('closeSheet');
   const [img, setImg] = useState(null);
   const [box, setBox] = useState({ x: 0.05, y: 0.05, w: 0.9, h: 0.9 }); // fractions of the page (viewport space)
   const [all, setAll] = useState(false);

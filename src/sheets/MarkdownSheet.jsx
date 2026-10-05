@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Select, Radio, Row } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 import { marked } from 'marked';
 import { deliver, api, readPathBytes, baseName } from './common.js';
 
@@ -9,7 +9,7 @@ const CSS = `body{font-family:'Segoe UI',Helvetica,Arial,sans-serif;font-size:12
 
 export default function MarkdownSheet() {
   const tab = useActive();
-  const { closeSheet, toast, busy } = useStore();
+  const { closeSheet, toast, busy } = useActions('closeSheet', 'toast', 'busy');
   const [md, setMd] = useState('# Title\n\nWrite **Markdown** on the left — the preview updates live.\n\n- Lists\n- `code`\n- [links](https://example.com)\n\n| Column | Value |\n|---|---|\n| A | 1 |\n');
   const [pageSize, setPageSize] = useState('A4');
   const [out, setOut] = useState('newTab');

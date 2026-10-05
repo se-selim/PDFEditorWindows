@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 import { getInfo, parsePdfDate } from '../core/pdfEngine.js';
 import { formatBytes } from '../core/util.js';
 
 export default function PropertiesSheet() {
   const tab = useActive();
-  const { closeSheet, openSheet } = useStore();
+  const { closeSheet, openSheet } = useActions('closeSheet', 'openSheet');
   const [info, setInfo] = useState(null);
   useEffect(() => { getInfo(tab.pdf).then(setInfo); }, [tab.pdf]);
   const rows = info ? [

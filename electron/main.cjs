@@ -13,13 +13,17 @@ const sign = require('./ipc/sign.cjs');
 const scan = require('./ipc/scan.cjs');
 const shellIntegration = require('./ipc/shellIntegration.cjs');
 const store = require('./ipc/store.cjs');
+const recovery = require('./ipc/recovery.cjs');
 const menu = require('./menu.cjs');
+const { isStorePackage } = require('./distribution.cjs');
 
 const isDev = !app.isPackaged;
 const isMac = process.platform === 'darwin';
 const smokeMode = process.argv.includes('--smoke');
 let mainWindow = null;
 let pendingPaths = [];
+let closeAllowed = false;
+let closePending = false;
 
 // The renderer is served from a privileged custom scheme in production so that
 // fetch(), Web Workers and WebAssembly (pdf.js, tesseract) behave exactly like
@@ -30,7 +34,8 @@ protocol.registerSchemesAsPrivileged([
 
 // smoke runs get their own profile, so an installed copy that is open (and its
 // recent files and settings) is left alone
-if (smokeMode) app.setPath('userData', path.join(app.getPath('temp'), 'pdfeditor-smoke-profile'));
+if (smokeMode) app.setPath('userData', process.env.PDFEDITOR_SMOKE_PROFILE || path.join(app.getPath('temp'), 'pdfeditor-smoke-profile'));
+else if (isStorePackage()) app.setPath('userData', path.join(app.getPath('appData'), 'PDF Editor Store'));
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -86,6 +91,22 @@ function createWindow() {
     },
   });
   mainWindow = win;
+  closeAllowed = false;
+  closePending = false;
+  win.on('close', (event) => {
+    if (smokeMode || closeAllowed) return;
+    event.preventDefault();
+    if (closePending) return;
+    closePending = true;
+    if (win.webContents.isCrashed()) {
+      dialog.showMessageBox(win, { type: 'question', message: 'The editor stopped responding. Close the window?',
+        detail: 'Unsaved changes may be available in recovery copies the next time you open the app.',
+        buttons: ['Keep open', 'Close'], defaultId: 0, cancelId: 0 }).then(({ response }) => {
+          closePending = false;
+          if (response === 1) { closeAllowed = true; win.close(); }
+        });
+    } else win.webContents.send('window:closeRequest');
+  });
 
   if (isDev && !smokeMode && process.env.VITE_DEV_SERVER !== '0' ) win.loadURL('http://127.0.0.1:5173');
   else win.loadURL('app://bundle/index.html');
@@ -117,7 +138,7 @@ function createWindow() {
     if (paths.length) win.webContents.send('open-paths', paths);
     for (const a of pendingShell) win.webContents.send('shell-action', a);
     pendingShell = [];
-    if (smokeMode) win.webContents.send('smoke:run', { outDir: process.env.PDFEDITOR_SMOKE_DIR || path.join(app.getPath('temp'), 'pdfeditor-smoke') });
+    if (smokeMode) win.webContents.send('smoke:run', { outDir: process.env.PDFEDITOR_SMOKE_DIR || path.join(app.getPath('temp'), 'pdfeditor-smoke'), check: process.env.PDFEDITOR_SMOKE_CHECK });
   });
 
   // Camera / clipboard permissions for the scan tool
@@ -144,6 +165,11 @@ function registerWindowIpc() {
   ipcMain.handle('window:minimize', () => { mainWindow?.minimize(); });
   ipcMain.handle('window:maximize', () => { if (!mainWindow) return; mainWindow.isMaximized() ? mainWindow.unmaximize() : mainWindow.maximize(); });
   ipcMain.handle('window:close', () => { mainWindow?.close(); });
+  ipcMain.handle('window:confirmClose', (event, allow) => {
+    if (event.sender !== mainWindow?.webContents) return;
+    closePending = false;
+    if (allow === true) { closeAllowed = true; mainWindow.close(); }
+  });
   ipcMain.handle('window:isMaximized', () => !!mainWindow?.isMaximized());
   ipcMain.handle('window:fullscreen', () => { if (mainWindow) mainWindow.setFullScreen(!mainWindow.isFullScreen()); });
   ipcMain.handle('window:dirty', (_e, dirty) => { mainWindow?.setDocumentEdited(!!dirty); });
@@ -152,6 +178,11 @@ function registerWindowIpc() {
     const candidates = [path.join(process.resourcesPath || '', 'THIRD-PARTY-LICENSES.txt'), path.join(__dirname, '..', 'resources', 'THIRD-PARTY-LICENSES.txt')];
     for (const c of candidates) if (fs.existsSync(c)) return fs.readFileSync(c, 'utf8');
     return 'Third-party licence notices were not found in this build.';
+  });
+  ipcMain.handle('app:privacy', () => {
+    const candidates = [path.join(process.resourcesPath || '', 'PRIVACY.txt'), path.join(__dirname, '..', 'resources', 'PRIVACY.txt')];
+    for (const c of candidates) if (fs.existsSync(c)) return fs.readFileSync(c, 'utf8');
+    return 'Privacy information is available from the publisher via the Store listing.';
   });
   ipcMain.handle('smoke:report', (_e, report) => {
     const dir = process.env.PDFEDITOR_SMOKE_DIR || path.join(app.getPath('temp'), 'pdfeditor-smoke');
@@ -167,9 +198,12 @@ function registerWindowIpc() {
 }
 
 app.whenReady().then(() => {
-  app.setAppUserModelId('com.sksystems.pdfeditor');
+  // Packaged apps receive their identity from Windows; do not replace it with
+  // the unpackaged EXE's ID (which also affects taskbar grouping).
+  if (!isStorePackage()) app.setAppUserModelId('com.sksystems.pdfeditor');
   registerAppProtocol();
   files.register();
+  recovery.register();
   helpers.register();
   render.register();
   ai.register();

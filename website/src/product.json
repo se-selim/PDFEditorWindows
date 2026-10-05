@@ -1,0 +1,9 @@
+{
+  "name": "PDF Editor",
+  "company": "SK Systems LLC",
+  "priceCents": 2900,
+  "currency": "USD",
+  "majorVersion": 1,
+  "seats": 2,
+  "trialDays": 7
+}

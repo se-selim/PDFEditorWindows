@@ -1,15 +1,16 @@
 import React, { useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Icon, Callout, Checkbox, Slider, Radio } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useStore, useActive, useActions } from '../state/store.js';
 import { PRESETS, compress } from '../core/compress.js';
 import { st, deliver, suggestName } from './common.js';
 import { formatBytes } from '../core/util.js';
+import { loadDocument } from '../core/pdfEngine.js';
 
 export default function CompressSheet() {
   const tab = useActive();
   const helpers = useStore((s) => s.helpers);
-  const { closeSheet, toast, busy } = useStore();
+  const { closeSheet, toast, busy } = useActions('closeSheet', 'toast', 'busy');
   const [preset, setPreset] = useState('medium');
   const [custom, setCustom] = useState(false);
   const [quality, setQuality] = useState(0.6);
@@ -17,7 +18,12 @@ export default function CompressSheet() {
   const [result, setResult] = useState(null);
   const run = async () => {
     try {
-      const r = await busy('Compressing…', (update) => compress(st().active().bytes, tab.pdf, preset, { quality: custom ? quality : undefined, onProgress: update }));
+      const r = await busy('Compressing…', async (update) => {
+        const bytes = await st().exportBytes(tab.id);
+        const pdf = bytes === tab.bytes ? tab.pdf : await loadDocument(bytes, tab.password);
+        try { return await compress(bytes, pdf, preset, { quality: custom ? quality : undefined, onProgress: update, signal: update.signal }); }
+        finally { if (pdf !== tab.pdf) await pdf.destroy(); }
+      }, { cancellable: true });
       setResult(r);
       if (r.after >= r.before * 0.995) { toast('This file is already as small as it gets — no smaller result was produced.', { ms: 5000 }); return; }
       closeSheet();

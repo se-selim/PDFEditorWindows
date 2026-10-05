@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Icon, FileDrop, Field, Select, Input, Slider, Callout, Radio } from '../components/ui.jsx';
-import { useStore } from '../state/store.js';
+import { useStore, useActions } from '../state/store.js';
 import * as ops from '../core/pdfOps.js';
 import { loadDocument, renderPageToCanvas } from '../core/pdfEngine.js';
 import { encodeCanvas } from '../core/images.js';
@@ -12,7 +12,7 @@ const OPS = [['rotate', 'Rotate all pages'], ['watermark', 'Add watermark'], ['m
 
 export default function BatchSheet() {
   const helpers = useStore((s) => s.helpers);
-  const { closeSheet, toast, busy } = useStore();
+  const { closeSheet, toast, busy } = useActions('closeSheet', 'toast', 'busy');
   const [files, setFiles] = useState([]);
   const [op, setOp] = useState('rotate');
   const [angle, setAngle] = useState('90');
@@ -24,33 +24,36 @@ export default function BatchSheet() {
     const dir = await api().chooseFolder({ title: 'Choose an output folder' });
     if (!dir) return;
     const results = [];
-    await busy('Batch processing…', async (update) => {
-      if (op === 'merge') {
-        try { const list = []; for (const f of files) list.push({ bytes: await readPathBytes(f) }); await api().writeFile(await api().pathJoin(dir, 'merged.pdf'), await ops.mergeDocuments(list)); results.push({ f: 'merged.pdf', ok: true }); }
-        catch (e) { results.push({ f: 'merge', ok: false, err: e.message }); }
-        return;
-      }
-      for (let i = 0; i < files.length; i++) {
-        const f = files[i]; const base = stripExt(baseName(f));
-        update(`${baseName(f)} (${i + 1}/${files.length})`, i / files.length);
-        try {
-          const src = await readPathBytes(f);
-          if (op === 'rotate') { const n = await ops.pageCount(src); await api().writeFile(await api().pathJoin(dir, `${base}-rotated.pdf`), await ops.rotatePages(src, [...Array(n).keys()], Number(angle))); }
-          else if (op === 'watermark') await api().writeFile(await api().pathJoin(dir, `${base}-watermarked.pdf`), await ops.addWatermark(src, { text: wm, opacity: wmOp }));
-          else if (op === 'stripMeta') await api().writeFile(await api().pathJoin(dir, `${base}-clean.pdf`), await ops.stripMetadata(src));
-          else if (op === 'headerFooter') await api().writeFile(await api().pathJoin(dir, `${base}-numbered.pdf`), await ops.addHeaderFooter(src, { footer: 'Page {page} of {total}' }));
-          else if (op === 'compress') await api().writeFile(await api().pathJoin(dir, `${base}-compressed.pdf`), await compressLossless(src));
-          else if (op === 'linearize') await api().writeFile(await api().pathJoin(dir, `${base}-web.pdf`), await linearize(src));
-          else if (op === 'splitEach') { const parts = await ops.splitDocument(src, { mode: 'each' }); for (const p of parts) await api().writeFile(await api().pathJoin(dir, `${base}-${String(p.pages[0]).padStart(3, '0')}.pdf`), p.bytes); }
-          else if (op === 'exportPNG') { const pdf = await loadDocument(src); for (let p = 1; p <= pdf.numPages; p++) { const { canvas } = await renderPageToCanvas(await pdf.getPage(p), { scale: Number(dpi) / 72 }); const enc = await encodeCanvas(canvas, 'png'); canvas.width = 0; await api().writeFile(await api().pathJoin(dir, `${base}-${String(p).padStart(3, '0')}.png`), enc.bytes); } pdf.destroy(); }
-          results.push({ f, ok: true });
-        } catch (e) { results.push({ f, ok: false, err: e.message }); }
-      }
-    });
-    setLog(results);
-    const ok = results.filter((r) => r.ok).length;
-    toast(`Batch done: ${ok}/${results.length} succeeded`, { icon: 'check' });
-    if (ok) api().openPath(dir);
+    try {
+      await busy('Batch processing…', async (update) => {
+        const write = async (path, bytes) => { update.checkpoint(); await api().writeFile(path, bytes); };
+        if (op === 'merge') {
+          try { const list = []; for (const f of files) { update.checkpoint(); list.push({ bytes: await readPathBytes(f) }); } await write(await api().pathJoin(dir, 'merged.pdf'), await ops.mergeDocuments(list)); results.push({ f: 'merged.pdf', ok: true }); }
+          catch (e) { update.checkpoint(); results.push({ f: 'merge', ok: false, err: e.message }); }
+          return;
+        }
+        for (let i = 0; i < files.length; i++) {
+          const f = files[i]; const base = stripExt(baseName(f));
+          update(`${baseName(f)} (${i + 1}/${files.length})`, i / files.length);
+          try {
+            const src = await readPathBytes(f);
+            if (op === 'rotate') { const n = await ops.pageCount(src); await write(await api().pathJoin(dir, `${base}-rotated.pdf`), await ops.rotatePages(src, [...Array(n).keys()], Number(angle))); }
+            else if (op === 'watermark') await write(await api().pathJoin(dir, `${base}-watermarked.pdf`), await ops.addWatermark(src, { text: wm, opacity: wmOp }));
+            else if (op === 'stripMeta') await write(await api().pathJoin(dir, `${base}-clean.pdf`), await ops.stripMetadata(src));
+            else if (op === 'headerFooter') await write(await api().pathJoin(dir, `${base}-numbered.pdf`), await ops.addHeaderFooter(src, { footer: 'Page {page} of {total}' }));
+            else if (op === 'compress') await write(await api().pathJoin(dir, `${base}-compressed.pdf`), await compressLossless(src, { signal: update.signal }));
+            else if (op === 'linearize') await write(await api().pathJoin(dir, `${base}-web.pdf`), await linearize(src, { signal: update.signal }));
+            else if (op === 'splitEach') { const parts = await ops.splitDocument(src, { mode: 'each' }); for (const p of parts) await write(await api().pathJoin(dir, `${base}-${String(p.pages[0]).padStart(3, '0')}.pdf`), p.bytes); }
+            else if (op === 'exportPNG') { const pdf = await loadDocument(src); try { for (let p = 1; p <= pdf.numPages; p++) { update(`Exporting ${baseName(f)} — page ${p}/${pdf.numPages}`, (i + (p - 1) / pdf.numPages) / files.length); const { canvas } = await renderPageToCanvas(await pdf.getPage(p), { scale: Number(dpi) / 72 }); const enc = await encodeCanvas(canvas, 'png'); canvas.width = 0; await write(await api().pathJoin(dir, `${base}-${String(p).padStart(3, '0')}.png`), enc.bytes); } } finally { await pdf.destroy(); } }
+            results.push({ f, ok: true });
+          } catch (e) { update.checkpoint(); results.push({ f, ok: false, err: e.message }); }
+        }
+      }, { cancellable: true });
+      setLog(results);
+      const ok = results.filter((r) => r.ok).length;
+      toast(`Batch done: ${ok}/${results.length} succeeded`, { icon: 'check' });
+      if (ok) api().openPath(dir);
+    } catch (error) { setLog(results); toast(error.message, { error: error.name !== 'AbortError' }); }
   };
   const needsQpdf = op === 'compress' || op === 'linearize';
   return (

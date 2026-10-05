@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useStore, useActive } from '../state/store.js';
+import { useStore, useActive, useActions } from '../state/store.js';
 import { Icon } from './ui.jsx';
 import { formatBytes } from '../core/util.js';
 
@@ -10,7 +10,7 @@ export default function StatusBar() {
   const tab = useActive();
   const tool = useStore((s) => s.ui.tool);
   const license = useStore((s) => s.license);
-  const { goToPage, zoomIn, zoomOut, toggleBookmark, openSheet, setZoom } = useStore();
+  const { goToPage, zoomIn, zoomOut, toggleBookmark, openSheet, setZoom } = useActions('goToPage', 'zoomIn', 'zoomOut', 'toggleBookmark', 'openSheet', 'setZoom');
   const [editing, setEditing] = useState(false);
   const [val, setVal] = useState('');
   if (!tab?.pdf) return <footer className="statusbar"><span className="status-left"><Icon name="Circle" size={8} className="dot" /> Ready</span><span className="status-right">{license.isPro ? <span className="status-pro" onClick={() => openSheet('license')}><Icon name="Sparkles" size={12} /> {license.source === 'trial' ? `Pro trial · ${license.trial.daysRemaining}d left` : 'Pro'}</span> : <span className="status-free" onClick={() => openSheet('license')}>Free · <u>Upgrade</u></span>}</span></footer>;

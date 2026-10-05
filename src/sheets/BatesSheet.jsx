@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Callout, Empty, Field, Icon, Input, Select, Tabs } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useStore, useActive, useActions } from '../state/store.js';
 import { pageOp } from '../state/menuActions.js';
 import { addBates, removeBates, countBates, batesLabel, planRun, BATES_POSITIONS, BATES_FONTS } from '../core/bates.js';
 import { pageCount } from '../core/pdfOps.js';
@@ -11,7 +11,7 @@ const DIGIT_CHOICES = [3, 4, 5, 6, 7, 8, 10];
 
 export default function BatesSheet() {
   const tab = useActive();
-  const { closeSheet, toast, busy } = useStore();
+  const { closeSheet, toast, busy } = useActions('closeSheet', 'toast', 'busy');
   const [mode, setMode] = useState('document');
 
   const [prefix, setPrefix] = useState('');

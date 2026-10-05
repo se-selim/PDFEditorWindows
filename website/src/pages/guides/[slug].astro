@@ -1,0 +1,7 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { guides } from '../../content/pages.js';
+export function getStaticPaths(){return guides.map(guide=>({params:{slug:guide.slug},props:{guide}}));}
+const {guide}=Astro.props;
+---
+<Layout title={`${guide.title} | PDF Editor`} description={guide.description}><section class="page-hero wrap"><p class="eyebrow">{guide.label}</p><h1>{guide.title}</h1><p class="lead">{guide.intro}</p></section><article class="article wrap">{guide.steps.map(([heading,text],index)=><section><h2>{index+1}. {heading}</h2><p>{text}</p></section>)}<p class="callout">{guide.note}</p><p>Written by SK Systems LLC · Reviewed October 3, 2026</p><div class="actions"><a class="button" href="/download/">Explore PDF Editor ↗</a><a href={`/features/${guide.feature}/`}>Explore the related tools</a></div></article></Layout>

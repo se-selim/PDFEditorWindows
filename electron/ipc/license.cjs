@@ -90,7 +90,7 @@ function touchTrial() {
 
 function status() {
   const state = loadState();
-  const debug = process.env.PDFEDITOR_DEBUG_ENTITLEMENT; // free | trial | expired | pro
+  const debug = !app.isPackaged ? process.env.PDFEDITOR_DEBUG_ENTITLEMENT : undefined; // development only
   let license = null, licenseError = null;
   if (state.licenseKey) {
     const r = verify(state.licenseKey);

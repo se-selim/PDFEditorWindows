@@ -1,14 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Select, Field } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 import { getAnnotationsList } from '../core/pdfEngine.js';
 import { saveBytesAs, suggestName, api } from './common.js';
 import { escapeHtml } from '../core/util.js';
 
 export default function AnnotSummarySheet() {
   const tab = useActive();
-  const { closeSheet, toast } = useStore();
+  const { closeSheet, toast } = useActions('closeSheet', 'toast');
   const [list, setList] = useState([]);
   const [fmt, setFmt] = useState('md');
   useEffect(() => { getAnnotationsList(tab.pdf).then((ex) => setList([...tab.annots.map((a) => ({ page: a.page, subtype: a.type, contents: a.text || a.contents || '', author: a.author, modified: new Date(a.created).toISOString() })), ...ex].sort((a, b) => a.page - b.page))); }, [tab]);

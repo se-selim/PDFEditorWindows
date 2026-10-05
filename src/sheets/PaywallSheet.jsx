@@ -1,12 +1,12 @@
 import React from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Icon, Callout } from '../components/ui.jsx';
-import { useStore } from '../state/store.js';
+import { useStore, useActions } from '../state/store.js';
 import { PRO_FEATURES, PRO_PITCH } from '../core/license.js';
 
 export default function PaywallSheet({ feature }) {
   const license = useStore((s) => s.license);
-  const { closeSheet, openSheet } = useStore();
+  const { closeSheet, openSheet } = useActions('closeSheet', 'openSheet');
   const f = PRO_FEATURES[feature] || { title: 'This tool', pitch: '' };
   return (
     <Modal title={PRO_PITCH.headline} icon="Sparkles" onClose={closeSheet} width={520} className="paywall"

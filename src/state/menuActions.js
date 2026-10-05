@@ -70,6 +70,7 @@ export async function flattenActive() {
 
 export async function handleMenu({ id, payload }) {
   const s = useStore.getState();
+  if (s.ui.busy || s.ui.closing) return;
   const tab = s.active();
   const has = !!tab?.pdf;
   const openFiles = async (newTab = true) => { const paths = await window.pdfEditor.openFiles({ kind: 'pdf', multi: true }); for (const p of paths || []) await s.openPath(p, { newTab }); };
@@ -146,6 +147,7 @@ export function useGlobalShortcuts() {
   useEffect(() => {
     const onKey = (e) => {
       const s = useStore.getState();
+      if (s.ui.busy || s.ui.closing) return;
       const t = e.target;
       const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
       if (s.ui.sheet || s.ui.allTools) return; // modals handle their own keys
@@ -159,6 +161,7 @@ export function useGlobalShortcuts() {
       }
       if (typing) return;
       const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); s.setUi({ allTools: true }); return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && s.ui.selectedAnnotId) { e.preventDefault(); s.removeAnnot(s.ui.selectedAnnotId); return; }
       if (!mod) {
         if (e.key === 'PageDown') { e.preventDefault(); s.nextPage(); }

@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Callout, Checkbox, Field, FileDrop, Icon, Input, Select } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useStore, useActive, useActions } from '../state/store.js';
 import { STEPS, BUILT_IN_RECIPES, newStep, validateRecipe, runRecipe, outputName } from '../core/recipes.js';
 import { api, readPathBytes, baseName } from './common.js';
+import { checkpoint } from '../core/tasks.js';
 
 const STEP_OPTIONS = Object.entries(STEPS).map(([id, s]) => [id, s.label]);
 const uid = () => `recipe-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -12,7 +13,7 @@ const clone = (r) => JSON.parse(JSON.stringify(r));
 /** What the recipe engine needs from the app: OCR, qpdf, bundled fonts. */
 function appServices(helpers) {
   return {
-    async ocr(bytes, { lang, skipText, onProgress }) {
+    async ocr(bytes, { lang, skipText, onProgress, signal }) {
       const { loadDocument, pageText } = await import('../core/pdfEngine.js');
       const { recognizePage } = await import('../core/ocr.js');
       const { addTextLayer } = await import('../core/pdfOps.js');
@@ -20,9 +21,10 @@ function appServices(helpers) {
       let out = bytes, pages = 0;
       try {
         for (let p = 1; p <= pdf.numPages; p++) {
+          checkpoint(signal);
           if (skipText && (await pageText(await pdf.getPage(p))).trim().length > 20) continue;
           onProgress?.(`OCR page ${p} of ${pdf.numPages}`);
-          const r = await recognizePage(pdf, p, { lang });
+          const r = await recognizePage(pdf, p, { lang, signal });
           out = await addTextLayer(out, p - 1, r.words, r.scale, r.height);
           pages++;
         }
@@ -30,8 +32,8 @@ function appServices(helpers) {
       return { bytes: out, pages };
     },
     ...(helpers?.qpdf ? {
-      compress: async (bytes) => (await import('../core/qpdf.js')).compressLossless(bytes),
-      linearize: async (bytes) => (await import('../core/qpdf.js')).linearize(bytes),
+      compress: async (bytes, opts) => (await import('../core/qpdf.js')).compressLossless(bytes, opts),
+      linearize: async (bytes, opts) => (await import('../core/qpdf.js')).linearize(bytes, opts),
     } : {}),
   };
 }
@@ -52,7 +54,7 @@ export default function RecipesSheet() {
   const tab = useActive();
   const helpers = useStore((s) => s.helpers);
   const saved = useStore((s) => s.settings.recipes) || [];
-  const { closeSheet, toast, busy, saveSettings, replaceBytes } = useStore();
+  const { closeSheet, toast, busy, saveSettings, replaceBytes } = useActions('closeSheet', 'toast', 'busy', 'saveSettings', 'replaceBytes');
 
   const all = useMemo(() => [...BUILT_IN_RECIPES, ...saved], [saved]);
   const [selectedId, setSelectedId] = useState(all[0].id);
@@ -100,12 +102,12 @@ export default function RecipesSheet() {
     try {
       await busy(`Running “${draft.name}”…`, (update) => replaceBytes(tab.id, async (b) => {
         result = await runRecipe(b, draft, {
-          fileName: tab.name, services,
+          fileName: tab.name, services, signal: update.signal,
           onStep: (i, label) => update(`${label} (step ${i + 1} of ${draft.steps.length})`, i / draft.steps.length),
           onProgress: (msg) => update(msg),
         });
         return result.bytes;
-      }, { label: draft.name }));
+      }, { label: draft.name, signal: update.signal }), { cancellable: true });
       setLog([{ file: tab.name, ok: true, notes: result.notes, warnings: result.warnings }]);
       toast(`“${draft.name}” finished — undo with Ctrl+Z`, { icon: 'check' });
     } catch (e) {
@@ -119,27 +121,32 @@ export default function RecipesSheet() {
     if (!dir) return;
     const results = [];
     const state = {};                 // shared across files: Bates numbering continues
-    await busy(`Running “${draft.name}”…`, async (update) => {
-      for (let i = 0; i < files.length; i++) {
-        const f = files[i], name = baseName(f);
-        try {
-          const r = await runRecipe(await readPathBytes(f), draft, {
-            fileName: name, state, services,
-            onStep: (s, label) => update(`${name} — ${label} (${i + 1}/${files.length})`, (i + s / draft.steps.length) / files.length),
-            onProgress: (msg) => update(`${name} — ${msg}`),
-          });
-          const out = await api().pathJoin(dir, outputName(name, draft));
-          await api().writeFile(out, r.bytes);
-          results.push({ file: name, ok: true, notes: r.notes, warnings: r.warnings, out: baseName(out) });
-        } catch (e) {
-          results.push({ file: name, ok: false, error: e.message });
+    try {
+      await busy(`Running “${draft.name}”…`, async (update) => {
+        for (let i = 0; i < files.length; i++) {
+          update.checkpoint();
+          const f = files[i], name = baseName(f);
+          try {
+            const r = await runRecipe(await readPathBytes(f), draft, {
+              fileName: name, state, services, signal: update.signal,
+              onStep: (s, label) => update(`${name} — ${label} (${i + 1}/${files.length})`, (i + s / draft.steps.length) / files.length),
+              onProgress: (msg) => update(`${name} — ${msg}`),
+            });
+            const out = await api().pathJoin(dir, outputName(name, draft));
+            update.checkpoint();
+            await api().writeFile(out, r.bytes);
+            results.push({ file: name, ok: true, notes: r.notes, warnings: r.warnings, out: baseName(out) });
+          } catch (e) {
+            update.checkpoint();
+            results.push({ file: name, ok: false, error: e.message });
+          }
         }
-      }
-    });
-    setLog(results);
-    const ok = results.filter((r) => r.ok).length;
-    toast(`${ok} of ${results.length} file${results.length === 1 ? '' : 's'} processed`, { icon: ok === results.length ? 'check' : undefined, error: ok < results.length });
-    if (ok) api().openPath(dir);
+      }, { cancellable: true });
+      setLog(results);
+      const ok = results.filter((r) => r.ok).length;
+      toast(`${ok} of ${results.length} file${results.length === 1 ? '' : 's'} processed`, { icon: ok === results.length ? 'check' : undefined, error: ok < results.length });
+      if (ok) api().openPath(dir);
+    } catch (error) { setLog(results); toast(error.message, { error: error.name !== 'AbortError' }); }
   });
 
   return (

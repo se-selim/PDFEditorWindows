@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Field, Select, Input, Radio, Callout, Progress } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 import { recognizePage, LANGUAGES } from '../core/ocr.js';
 import { addTextLayer } from '../core/pdfOps.js';
 import { st, saveBytesAs, suggestName, api } from './common.js';
@@ -9,7 +9,7 @@ import { parsePageRange } from '../core/util.js';
 
 export default function OcrSheet() {
   const tab = useActive();
-  const { closeSheet, toast, replaceBytes } = useStore();
+  const { closeSheet, toast, replaceBytes, busy } = useActions('closeSheet', 'toast', 'replaceBytes', 'busy');
   const [lang, setLang] = useState('eng');
   const [pages, setPages] = useState(String(tab.page));
   const [output, setOutput] = useState('layer');
@@ -21,17 +21,24 @@ export default function OcrSheet() {
     if (!list.length) return toast('Enter a valid page range', { error: true });
     setRunning(true); setText('');
     try {
-      let bytes = await st().exportBytes(tab.id);
-      let all = '';
-      for (let i = 0; i < list.length; i++) {
-        const p = list[i];
-        setProg({ label: `Page ${p} (${i + 1}/${list.length}) — loading engine…`, value: i / list.length });
-        const r = await recognizePage(tab.pdf, p, { lang, onProgress: (s, v) => setProg({ label: `Page ${p} (${i + 1}/${list.length}) — ${s}`, value: (i + (v || 0)) / list.length }) });
-        all += (i ? '\n\n' : '') + `--- Page ${p} ---\n${r.text.trim()}`;
-        if (output === 'layer') bytes = await addTextLayer(bytes, p - 1, r.words, r.scale, r.height);
-      }
-      setText(all); setProg(null);
-      if (output === 'layer') { await replaceBytes(tab.id, bytes, { label: 'OCR text layer' }); toast(`Searchable text added to ${list.length} page${list.length === 1 ? '' : 's'}`, { icon: 'check' }); }
+      await busy('Recognising text…', async (update) => {
+        let bytes = await st().exportBytes(tab.id);
+        let all = '';
+        for (let i = 0; i < list.length; i++) {
+          update(`Recognising page ${list[i]} (${i + 1}/${list.length})…`, i / list.length);
+          const p = list[i];
+          setProg({ label: `Page ${p} (${i + 1}/${list.length}) — loading engine…`, value: i / list.length });
+          const r = await recognizePage(tab.pdf, p, { lang, signal: update.signal, onProgress: (s, v) => {
+            if (update.signal.aborted) return;
+            update(`Page ${p} — ${s}`, (i + (v || 0)) / list.length);
+            setProg({ label: `Page ${p} (${i + 1}/${list.length}) — ${s}`, value: (i + (v || 0)) / list.length });
+          } });
+          all += (i ? '\n\n' : '') + `--- Page ${p} ---\n${r.text.trim()}`;
+          if (output === 'layer') bytes = await addTextLayer(bytes, p - 1, r.words, r.scale, r.height);
+        }
+        setText(all); setProg(null);
+        if (output === 'layer') { await replaceBytes(tab.id, bytes, { label: 'OCR text layer', signal: update.signal }); toast(`Searchable text added to ${list.length} page${list.length === 1 ? '' : 's'}`, { icon: 'check' }); }
+      }, { cancellable: true });
     } catch (e) { toast(`OCR failed: ${e.message}`, { error: true }); setProg(null); }
     finally { setRunning(false); }
   };

@@ -1,0 +1,26 @@
+---
+const { compact = false } = Astro.props;
+---
+<div class:list={['workbench', { compact }]}>
+  <div class="window-bar"><span class="window-icon">p.</span><span>Project notes.pdf</span><span class="window-controls" aria-hidden="true">― &nbsp; □ &nbsp; ×</span></div>
+  <div class="workbench-toolbar"><span class="toolbar-label">SAMPLE WORKSPACE</span><div role="group" aria-label="Try the sample document"><button data-demo="highlight" aria-pressed="false">◩ Highlight</button><button data-demo="pages" aria-pressed="false">▤ Reorder</button><button data-demo="ocr" aria-pressed="false">T OCR</button></div><span class="zoom-label">100% &nbsp; +</span></div>
+  <div class="workspace"><aside aria-label="Sample pages" class="page-thumbnails"><div class="mini-page"><span>01</span><i></i><i></i><i></i></div><div class="mini-page"><span>02</span><i></i><i></i><i></i></div><span class="page-count">2 pages</span></aside><div class="paper-area"><div class="sample-paper"><div class="paper-meta">FIELDNOTES STUDIO <span>PROJECT / 001</span></div><div class="paper-rule"></div><p class="paper-kicker">A LITTLE LESS ADMIN.</p><h2>A little more<br /><em>possibility.</em></h2><p class="paper-copy">Good ideas deserve space to grow.<br />Keep the important things together,<br /><mark>and make your next move.</mark></p><div class="paper-art"><div class="art-circle"></div><div class="art-square"></div><div class="art-stripe"></div><span>Less friction.<br />More flow.</span></div><div class="paper-bottom"><span>YOUR NEXT CHAPTER STARTS HERE</span><span>01 / 02</span></div></div><span class="annotation-note">Your ideas,<br />in the margins. <span aria-hidden="true">↙</span></span></div></div>
+  <div class="workbench-status"><span><span class="status-dot"></span> Interactive website preview · sample content</span><span data-demo-status role="status">Try a tool above</span></div>
+</div>
+<script>
+document.querySelectorAll('.workbench').forEach(workbench => {
+  workbench.querySelectorAll('button[data-demo]').forEach(button => button.addEventListener('click', () => {
+    const tool = button.getAttribute('data-demo');
+    const active = button.getAttribute('aria-pressed') !== 'true';
+    button.setAttribute('aria-pressed', String(active));
+    workbench.classList.toggle(`demo-${tool}`,active);
+    if (tool === 'pages') {
+      const parent = workbench.querySelector('.page-thumbnails');
+      const pages = parent?.querySelectorAll('.mini-page');
+      if (pages?.length === 2) parent?.insertBefore(pages[1],pages[0]);
+    }
+    const status = workbench.querySelector('[data-demo-status]');
+    if (status) status.textContent = active ? ({highlight:'Highlight added to the sample',pages:'Sample pages reordered',ocr:'Sample text layer selected'}[tool || ''] || '') : 'Sample restored';
+  }));
+});
+</script>

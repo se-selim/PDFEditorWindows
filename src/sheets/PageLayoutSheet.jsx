@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Tabs, Field, Select, Radio, Checkbox } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 import { nUp, resizePages, halvePages } from '../core/pdfOps.js';
 import { st, deliver, suggestName } from './common.js';
 import { PAGE_SIZES } from '../core/util.js';
 
 export default function PageLayoutSheet() {
   const tab = useActive();
-  const { closeSheet, toast, busy } = useStore();
+  const { closeSheet, toast, busy } = useActions('closeSheet', 'toast', 'busy');
   const [mode, setMode] = useState('nup');
   const [per, setPer] = useState('2');
   const [size, setSize] = useState('A4');

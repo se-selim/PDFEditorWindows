@@ -1,6 +1,7 @@
 // pdf.js wrapper: document loading, rendering, text extraction, structure.
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
+import { checkpoint, abortable } from './tasks.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -24,8 +25,13 @@ export async function loadDocument(bytes, password) {
     isEvalSupported: false,
   });
   try {
-    return await task.promise;
+    const pdf = await task.promise;
+    // pdf.js 6 moved document destruction to the loading task. Keep the
+    // application's document lifetime contract stable across engine versions.
+    if (typeof pdf.destroy !== 'function') Object.defineProperty(pdf, 'destroy', { value: () => task.destroy() });
+    return pdf;
   } catch (e) {
+    await task.destroy().catch(() => {});
     if (e?.name === 'PasswordException') throw new PasswordRequired(e.code === 2 /* INCORRECT_PASSWORD */);
     throw e;
   }
@@ -35,7 +41,8 @@ export function getViewport(page, zoom, rotation = 0) {
   return page.getViewport({ scale: zoom * CSS_UNITS, rotation: (page.rotate + rotation) % 360 });
 }
 
-export async function renderPageToCanvas(page, { scale = 1, canvas, rotation, annotations = true, optionalContentConfigPromise, background } = {}) {
+export async function renderPageToCanvas(page, { scale = 1, canvas, rotation, annotations = true, optionalContentConfigPromise, background, signal } = {}) {
+  checkpoint(signal);
   const viewport = page.getViewport({ scale, rotation: rotation ?? page.rotate });
   const c = canvas || document.createElement('canvas');
   c.width = Math.max(1, Math.floor(viewport.width));
@@ -46,12 +53,14 @@ export async function renderPageToCanvas(page, { scale = 1, canvas, rotation, an
     annotationMode: annotations ? pdfjsLib.AnnotationMode.ENABLE : pdfjsLib.AnnotationMode.DISABLE,
     optionalContentConfigPromise, background,
   });
-  await task.promise;
+  try { await abortable(task.promise, signal, () => task.cancel()); }
+  catch (error) { c.width = c.height = 0; throw error; }
   return { canvas: c, viewport };
 }
 
 /** Render a page at a DPI to a JPEG/PNG byte array. */
-export async function rasterizePage(pdf, pageNumber, { dpi = 150, mime = 'image/png', quality = 0.9, maxPixels } = {}) {
+export async function rasterizePage(pdf, pageNumber, { dpi = 150, mime = 'image/png', quality = 0.9, maxPixels, signal } = {}) {
+  checkpoint(signal);
   const page = await pdf.getPage(pageNumber);
   let scale = dpi / 72;
   const base = page.getViewport({ scale: 1 });
@@ -59,11 +68,14 @@ export async function rasterizePage(pdf, pageNumber, { dpi = 150, mime = 'image/
     const px = base.width * base.height * scale * scale;
     if (px > maxPixels) scale *= Math.sqrt(maxPixels / px);
   }
-  const { canvas, viewport } = await renderPageToCanvas(page, { scale });
-  const blob = await new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('Encoding failed'))), mime, quality));
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  canvas.width = canvas.height = 0;
-  return { bytes, width: viewport.width, height: viewport.height, pointsWidth: base.width, pointsHeight: base.height, canvas: null };
+  const { canvas, viewport } = await renderPageToCanvas(page, { scale, signal });
+  try {
+    const blob = await new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('Encoding failed'))), mime, quality));
+    checkpoint(signal);
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    checkpoint(signal);
+    return { bytes, width: viewport.width, height: viewport.height, pointsWidth: base.width, pointsHeight: base.height, canvas: null };
+  } finally { canvas.width = canvas.height = 0; }
 }
 
 export async function renderThumbnail(pdf, pageNumber, width = 140) {

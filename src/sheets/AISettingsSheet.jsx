@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Field, Input, Select, Checkbox, Callout, Icon } from '../components/ui.jsx';
-import { useStore } from '../state/store.js';
+import { useStore, useActions } from '../state/store.js';
 
 export default function AISettingsSheet({ embedded, onDone }) {
   const settings = useStore((s) => s.settings.ai);
-  const { closeSheet, saveSettings, toast } = useStore();
+  const { closeSheet, saveSettings, toast } = useActions('closeSheet', 'saveSettings', 'toast');
   const [providers, setProviders] = useState({});
   const [provider, setProvider] = useState(settings.provider);
   const [model, setModel] = useState(settings.model);

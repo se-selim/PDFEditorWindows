@@ -1,14 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Field, Select, Checkbox, Empty, Icon } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 import { extractPageImages } from '../core/pdfEngine.js';
 import { encodeCanvas } from '../core/images.js';
 import { api, stripExt } from './common.js';
 
 export default function ExtractImagesSheet() {
   const tab = useActive();
-  const { closeSheet, toast, busy } = useStore();
+  const { closeSheet, toast, busy } = useActions('closeSheet', 'toast', 'busy');
   const [images, setImages] = useState(null);
   const [sel, setSel] = useState(new Set());
   const [fmt, setFmt] = useState('png');

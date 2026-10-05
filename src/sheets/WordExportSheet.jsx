@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Radio, Checkbox, Callout } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useStore, useActive, useActions } from '../state/store.js';
 import { pageLines } from '../core/pdfEngine.js';
 import { toMarkdown, toHtml, toRtf, toPlainText, toDocx } from '../core/textExport.js';
 import { saveBytesAs, suggestName, stripExt, api } from './common.js';
@@ -11,7 +11,7 @@ const FORMATS = [['docx', 'Word (.docx)', 'Real Word document with headings and 
 export default function WordExportSheet() {
   const tab = useActive();
   const helpers = useStore((s) => s.helpers);
-  const { closeSheet, toast, busy, openSheet } = useStore();
+  const { closeSheet, toast, busy, openSheet } = useActions('closeSheet', 'toast', 'busy', 'openSheet');
   const [fmt, setFmt] = useState('docx');
   const [breaks, setBreaks] = useState(true);
   const run = async () => {

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useStore, useActive } from '../state/store.js';
+import { useStore, useActive, useActions } from '../state/store.js';
 import { CSS_UNITS, pdfjsLib } from '../core/pdfEngine.js';
 import { Icon } from './ui.jsx';
 import { uniqueFieldName, fieldTypeLabel } from '../core/formOps.js';
@@ -19,7 +19,7 @@ export default function Viewer() {
   const tab = useActive();
   const ui = useStore((s) => s.ui);
   const style = useStore((s) => s.style);
-  const { patchTab, setVisiblePage, addAnnot, setUi, selectAnnot, nextPage, prevPage } = useStore();
+  const { patchTab, setVisiblePage, addAnnot, setUi, selectAnnot, nextPage, prevPage } = useActions('patchTab', 'setVisiblePage', 'addAnnot', 'setUi', 'selectAnnot', 'nextPage', 'prevPage');
   const containerRef = useRef(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [pageSizes, setPageSizes] = useState(null);
@@ -188,7 +188,7 @@ export default function Viewer() {
 }
 
 function ReadingToolbar({ tab }) {
-  const s = useStore();
+  const s = useActions('historyBack', 'historyForward', 'prevPage', 'nextPage', 'zoomOut', 'zoomIn', 'setUi');
   return (
     <div className="reading-toolbar">
       <button onClick={s.historyBack} disabled={!(tab.historyIndex > 0)} title="Back"><Icon name="ChevronLeft" size={15} /></button>
@@ -230,7 +230,8 @@ function PageView({ tab, n, scale, width, height, tool, style, register, root })
       const vp = page.getViewport({ scale });
       const dpr = Math.min(3, window.devicePixelRatio || 1);
       const canvas = canvasRef.current; if (!canvas) return;
-      const rvp = page.getViewport({ scale: scale * dpr });
+      const pixelRatio = Math.min(dpr, Math.sqrt(16 * 1024 * 1024 / (vp.width * vp.height)));
+      const rvp = page.getViewport({ scale: scale * pixelRatio });
       canvas.width = Math.floor(rvp.width); canvas.height = Math.floor(rvp.height);
       canvas.style.width = `${Math.floor(vp.width)}px`; canvas.style.height = `${Math.floor(vp.height)}px`;
       const ctx = canvas.getContext('2d', { alpha: false });
@@ -300,7 +301,7 @@ function TextEditLayer({ tab, n, viewport }) {
   const [editing, setEditing] = useState(null);   // { kind: 'line' | 'para', id, value }
   const busyRef = useRef(false);
   const inputRef = useRef(null);
-  const { replaceBytes, toast } = useStore();
+  const { replaceBytes, toast } = useActions('replaceBytes', 'toast');
 
   useEffect(() => {
     let alive = true;
@@ -410,7 +411,7 @@ function AnnotLayer({ tab, n, viewport, tool, style, wrapRef, scale }) {
   const selectedId = useStore((s) => s.ui.selectedAnnotId);
   const editingId = useStore((s) => s.ui.editingAnnotId);
   const placing = useStore((s) => s.ui.placing);
-  const { addAnnot, updateAnnot, removeAnnot, selectAnnot, setTool, setUi, toast, snapshotUndo, openSheet } = useStore();
+  const { addAnnot, updateAnnot, removeAnnot, selectAnnot, setTool, setUi, toast, snapshotUndo, openSheet } = useActions('addAnnot', 'updateAnnot', 'removeAnnot', 'selectAnnot', 'setTool', 'setUi', 'toast', 'snapshotUndo', 'openSheet');
   const [draft, setDraft] = useState(null);
   const [poly, setPoly] = useState(null);   // in-progress measurement: { type, points, cursor }
   const drag = useRef(null);
@@ -609,7 +610,7 @@ function AnnotLayer({ tab, n, viewport, tool, style, wrapRef, scale }) {
 }
 
 function AnnotToolbar({ a, vr }) {
-  const { removeAnnot, updateAnnot, setUi } = useStore();
+  const { removeAnnot, updateAnnot, setUi } = useActions('removeAnnot', 'updateAnnot', 'setUi');
   const editable = ['text', 'note', 'stamp'].includes(a.type);
   return (
     <div className="annot-toolbar" style={{ left: vr.x, top: Math.max(0, vr.y - 34) }} onPointerDown={(e) => e.stopPropagation()}>

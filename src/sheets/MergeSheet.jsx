@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Icon, FileDrop, Radio } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 import { mergeDocuments } from '../core/pdfOps.js';
 import { api, st, readPathBytes, baseName, deliver } from './common.js';
 
 export default function MergeSheet({ initialFiles = null }) {
   const tab = useActive();
-  const { closeSheet, toast, busy } = useStore();
+  const { closeSheet, toast, busy } = useActions('closeSheet', 'toast', 'busy');
   // files handed over from Explorer replace the default of "the open document"
   const [files, setFiles] = useState(() => (initialFiles?.length
     ? initialFiles.filter((p) => /.pdf$/i.test(p)).map((p) => ({ name: baseName(p), path: p }))

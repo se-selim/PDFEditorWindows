@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useStore, useActive } from '../state/store.js';
+import { useStore, useActive, useActions } from '../state/store.js';
 import { handleMenu, useGlobalShortcuts } from '../state/menuActions.js';
 import TitleBar from './TitleBar.jsx';
 import Ribbon from './Ribbon.jsx';
@@ -13,16 +13,28 @@ import SheetHost from './SheetHost.jsx';
 import { Toast, BusyOverlay } from './Overlays.jsx';
 import { runSmoke } from '../smoke.js';
 import { handleShellAction } from '../state/shellActions.js';
+import { startRecovery, restoreRecovery } from '../state/recovery.js';
 
 export default function App() {
   const tab = useActive();
   const ui = useStore((s) => s.ui);
   const theme = useStore((s) => s.settings.theme);
-  const { init, openPath, setUi } = useStore();
+  const { init, openPath, setUi } = useActions('init', 'openPath', 'setUi');
   const [drag, setDrag] = useState(false);
   useGlobalShortcuts();
 
   useEffect(() => { init(); }, [init]);
+  useEffect(() => {
+    const stop = startRecovery(useStore);
+    restoreRecovery(useStore).catch((error) => useStore.getState().toast(`Recovery is unavailable: ${error.message}`, { error: true }));
+    return stop;
+  }, []);
+  useEffect(() => window.pdfEditor.onCloseRequest(async () => {
+    let allow = false;
+    try { allow = await useStore.getState().requestClose(); }
+    catch (error) { useStore.getState().toast(`Could not close safely: ${error.message}`, { error: true }); }
+    finally { await window.pdfEditor.confirmClose(allow); }
+  }), []);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -35,10 +47,8 @@ export default function App() {
   // right-click commands from Windows Explorer
   useEffect(() => window.pdfEditor.onShellAction?.(handleShellAction), []);
   useEffect(() => window.pdfEditor.onSmoke((opts) => runSmoke(opts)), []);
-  useEffect(() => {
-    const dirty = !!tab && (tab.dirty || tab.annots?.length > 0);
-    window.pdfEditor.setDirty(dirty);
-  }, [tab?.dirty, tab?.annots?.length]);
+  const dirty = useStore((s) => s.tabs.some((t) => t.dirty || t.annots?.length > 0));
+  useEffect(() => { window.pdfEditor.setDirty(dirty); }, [dirty]);
 
   const onDrop = async (e) => {
     e.preventDefault(); setDrag(false);
@@ -67,6 +77,7 @@ export default function App() {
       <SheetHost />
       <Toast />
       <BusyOverlay />
+      {ui.closing && !ui.busy && <div className="busy-overlay" role="status"><div className="busy-card">Preparing to close…</div></div>}
       {drag && <div className="drop-hint"><div>Drop PDF files to open</div></div>}
     </div>
   );

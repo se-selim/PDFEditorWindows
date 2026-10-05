@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Field, Input, TextArea, Icon, Select, Checkbox, Callout } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 import { invoiceHtml, facturXml, embedFacturX, totals } from '../core/invoice.js';
 import { deliver, saveBytesAs } from './common.js';
 import { todayISO } from '../core/util.js';
@@ -10,7 +10,7 @@ const load = () => { try { return JSON.parse(localStorage.getItem('pdfeditor.inv
 
 export default function InvoiceSheet() {
   const tab = useActive();
-  const { closeSheet, toast, busy } = useStore();
+  const { closeSheet, toast, busy } = useActions('closeSheet', 'toast', 'busy');
   const seller = load();
   const [inv, setInv] = useState({ number: `INV-${new Date().getFullYear()}-001`, date: todayISO(), dueDate: '', currency: '$', taxRate: 0, notes: 'Thank you for your business.', sellerName: seller.name || '', sellerAddress: seller.address || '', buyerName: '', buyerAddress: '', accent: '#2563eb', items: [{ desc: 'Service', qty: 1, price: 100 }] });
   const [eInvoice, setEInvoice] = useState(false);

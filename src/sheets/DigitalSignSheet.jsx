@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Callout, Checkbox, Empty, Field, Icon, Input, Select, Tabs } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useActive, useActions } from '../state/store.js';
 import { api, deliver, st, suggestName } from './common.js';
 
 // Where the visible signature sits on the page, as [x, y] fractions of the page box.
@@ -129,7 +129,7 @@ function SignatureCard({ s, bytes }) {
 
 export default function DigitalSignSheet({ mode: initialMode = 'sign' }) {
   const tab = useActive();
-  const { closeSheet, toast, busy } = useStore();
+  const { closeSheet, toast, busy } = useActions('closeSheet', 'toast', 'busy');
   const [mode, setMode] = useState(initialMode);
 
   // certificate

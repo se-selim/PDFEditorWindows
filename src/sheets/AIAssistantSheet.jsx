@@ -1,16 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Icon, Segmented, Callout } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useStore, useActive, useActions } from '../state/store.js';
 import { buildContext, promptBody, truncationNote, ASSISTANT_SYSTEM, complete, SCOPES } from '../core/ai.js';
 import { marked } from 'marked';
 import AISettingsSheet from './AISettingsSheet.jsx';
+import AIContentReport from '../components/AIContentReport.jsx';
 
 export default function AIAssistantSheet({ prompt }) {
   const tab = useActive();
   const ai = useStore((s) => s.settings.ai);
   const selectedText = useStore((s) => s.ui.selectedText);
-  const { closeSheet, toast } = useStore();
+  const { closeSheet, toast } = useActions('closeSheet', 'toast');
   const [scope, setScope] = useState(selectedText ? 'selection' : 'page');
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState(prompt || '');
@@ -18,6 +19,7 @@ export default function AIAssistantSheet({ prompt }) {
   const [ctxInfo, setCtxInfo] = useState(null);
   const [ready, setReady] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [reportContent, setReportContent] = useState(null);
   const listRef = useRef(null);
   const checkReady = () => window.pdfEditor.secretHas(`ai:${ai.provider}`).then((h) => setReady(h || ai.provider === 'ollama' || (ai.provider === 'custom' && !ai.customRequiresKey)));
   useEffect(() => { checkReady(); }, [ai.provider, ai.customRequiresKey]); // eslint-disable-line
@@ -39,7 +41,7 @@ export default function AIAssistantSheet({ prompt }) {
     finally { setLoading(false); }
   };
   return (
-    <Modal title="AI Assistant" icon="Sparkles" subtitle={`${ai.provider} · ${ai.model}`} onClose={closeSheet} width={760} tall className="ai-sheet"
+    <><Modal title="AI Assistant" icon="Sparkles" subtitle={`${ai.provider} · ${ai.model}`} onClose={closeSheet} width={760} tall className="ai-sheet"
       footer={ready ? <div className="ai-input"><Segmented size="sm" value={scope} onChange={setScope} options={SCOPES.map((s) => [s.id, s.label])} /><textarea rows={2} value={input} onChange={(e) => setInput(e.target.value)} placeholder="Ask about the document… (Enter to send, Shift+Enter for a new line)" onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} /><Button variant="primary" icon="Send" onClick={send} loading={loading} disabled={!input.trim()}>Send</Button></div> : null}>
       {ready === false || showSettings ? <>
         {ready === false && <Callout kind="pro">Choose a provider and paste your API key to enable AI. Keys are stored encrypted and only sent to the provider you choose. Pick Ollama for a fully offline model.</Callout>}
@@ -51,8 +53,8 @@ export default function AIAssistantSheet({ prompt }) {
           {loading && <div className="ai-msg assistant"><Icon name="Loader2" size={16} className="spin" /> Thinking…</div>}
           {ctxInfo && truncationNote(ctxInfo) && <Callout kind="warn">{truncationNote(ctxInfo)}</Callout>}
         </div>
-        <div className="ai-foot-links"><button onClick={() => setShowSettings(true)}><Icon name="Settings2" size={12} /> Provider settings</button><button onClick={() => setMessages([])} disabled={!messages.length}><Icon name="Eraser" size={12} /> Clear chat</button></div>
+        <div className="ai-foot-links"><button onClick={() => setShowSettings(true)}><Icon name="Settings2" size={12} /> Provider settings</button><button onClick={() => setMessages([])} disabled={!messages.length}><Icon name="Eraser" size={12} /> Clear chat</button>{messages.some((message) => message.role === 'assistant' && !message.error) && <button onClick={() => setReportContent(messages.findLast((message) => message.role === 'assistant' && !message.error).content)}><Icon name="Flag" size={12} /> Report last response</button>}</div>
       </>}
-    </Modal>
+    </Modal>{reportContent !== null && <AIContentReport content={reportContent} provider={ai.provider} model={ai.model} onClose={() => setReportContent(null)} />}</>
   );
 }

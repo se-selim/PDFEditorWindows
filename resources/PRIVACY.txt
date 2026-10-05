@@ -1,0 +1,49 @@
+PDF Editor for Windows — Privacy Policy
+Publisher: SK Systems LLC
+Last updated: October 3, 2026
+
+Documents and local storage
+PDF Editor processes documents on your computer. Ordinary reading, editing,
+conversion, compression, signing and OCR do not upload your documents to the
+publisher. The app does not include publisher-operated analytics or telemetry.
+Preferences, recent-file paths, trial information and an activated license are
+stored locally. A license includes the purchaser's email address and order ID.
+API credentials are encrypted using Windows' operating-system encryption.
+
+Recovery copies
+When recovery is enabled, encrypted copies of unsaved documents and edits are
+stored on your computer. You can restore or discard available copies and turn
+recovery off in Preferences. Saved or discarded document recoveries are cleared
+by the app. Exported documents are stored at the locations you choose.
+
+Optional AI
+AI tools send the document text you select or provide, your prompt, and any
+necessary credentials to the AI provider or endpoint you configure. That
+provider's privacy policy and terms govern its handling of the request. A local
+AI endpoint can process requests on your computer. You choose whether to use AI
+and can remove stored credentials in the app's AI settings.
+
+Other optional network and device access
+Opening a website or converting a web URL contacts the requested website and
+may load its external resources. Additional OCR languages may download language
+data from tessdata.projectnaptha.com; this does not require uploading documents.
+Camera scanning accesses a camera when you request it and grant permission.
+Printing sends the chosen document to your selected printer or print service.
+Certificate revocation checks, when requested, contact certificate authorities.
+
+Purchases and support
+Purchases open an external checkout in your browser. The checkout provider
+processes payment and purchaser details under its own policy. The publisher uses
+purchase details to issue licenses and provide purchase support. The desktop app
+does not collect payment-card details. If you contact support and provide a
+document, message, order number or other information, it is used to handle your
+request. Avoid sharing documents that support does not need.
+
+Your controls and contact
+You control which files to open, save or export and whether to use AI, recovery,
+network tools or a camera. Windows Settings controls camera permissions. You can
+clear recent files and remove configured AI credentials in the app. Locally
+stored data is not sent to the publisher merely because you use the editor.
+For purchase, support or privacy requests, use the publisher's support contact
+provided on the Microsoft Store listing or the product website:
+https://se-selim.github.io/PDFEditorApp/

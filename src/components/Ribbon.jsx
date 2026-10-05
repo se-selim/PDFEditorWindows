@@ -1,5 +1,5 @@
 import React from 'react';
-import { useStore, useActive } from '../state/store.js';
+import { useStore, useActive, useActions } from '../state/store.js';
 import { Icon, ColorSwatch, Slider, ProBadge } from './ui.jsx';
 import { launchTool, TOOLS } from '../tools/registry.js';
 import { pageOp, flattenActive, importComments, exportComments } from '../state/menuActions.js';
@@ -61,7 +61,7 @@ export default function Ribbon() {
 
 function QuickNav() {
   const tab = useActive();
-  const { prevPage, nextPage, zoomIn, zoomOut, setZoom, zoomFit, zoomWidth } = useStore();
+  const { prevPage, nextPage, zoomIn, zoomOut, setZoom, zoomFit, zoomWidth } = useActions('prevPage', 'nextPage', 'zoomIn', 'zoomOut', 'setZoom', 'zoomFit', 'zoomWidth');
   if (!tab?.pdf) return null;
   return (
     <div className="rb-quick">
@@ -78,7 +78,7 @@ function QuickNav() {
 }
 
 function HomeTab() {
-  const s = useStore();
+  const s = useActions('ui', 'openPath', 'saveTab', 'setUi', 'setTool', 'zoomIn', 'zoomOut', 'zoomFit', 'zoomWidth', 'setZoom', 'setDisplayMode', 'firstPage', 'prevPage', 'nextPage', 'lastPage', 'historyBack', 'historyForward', 'toggleBookmark');
   const tab = useActive();
   const has = !!tab?.pdf;
   const tool = s.ui.tool;
@@ -137,7 +137,7 @@ function HomeTab() {
 }
 
 function CommentTab() {
-  const s = useStore();
+  const s = useActions('ui', 'style', 'setTool', 'setStyle', 'openSheet', 'undo', 'redo', 'setUi');
   const tab = useActive();
   const has = !!tab?.pdf;
   const tool = s.ui.tool;
@@ -201,7 +201,7 @@ function CommentTab() {
 }
 
 function ViewTab() {
-  const s = useStore();
+  const s = useActions('ui', 'setUi', 'setDisplayMode', 'zoomIn', 'zoomOut', 'zoomFit', 'zoomWidth', 'settings', 'saveSettings');
   const tab = useActive();
   const has = !!tab?.pdf;
   const ui = s.ui;
@@ -241,7 +241,7 @@ function ViewTab() {
 }
 
 function DocumentTab() {
-  const s = useStore();
+  const s = useActions('toast', 'setUi', 'openSheet', 'saveTab');
   const tab = useActive();
   const has = !!tab?.pdf;
   return <>
@@ -363,7 +363,7 @@ function ToolsTab() {
 }
 
 function FormTab() {
-  const s = useStore();
+  const s = useActions('ui', 'setTool', 'setFieldType', 'openSheet', 'undo', 'saveTab');
   const tab = useActive();
   const has = !!tab?.pdf;
   const ui = s.ui;
@@ -398,7 +398,7 @@ function FormTab() {
 }
 
 function ProtectTab() {
-  const s = useStore();
+  const s = useActions('ui', 'setTool', 'toast', 'openSheet');
   const tab = useActive();
   const has = !!tab?.pdf;
   const marks = tab?.annots?.filter((a) => a.type === 'redact').length || 0;
@@ -423,7 +423,7 @@ function ProtectTab() {
 }
 
 function AITab() {
-  const s = useStore();
+  const s = useActions('settings', 'ui', 'requirePro', 'openSheet');
   const tab = useActive();
   const has = !!tab?.pdf;
   const ai = s.settings.ai;

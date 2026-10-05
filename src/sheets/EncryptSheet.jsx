@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Field, Input, Checkbox, Callout, Radio } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useStore, useActive, useActions } from '../state/store.js';
 import { encrypt } from '../core/qpdf.js';
 import { st, saveBytesAs, suggestName } from './common.js';
 
 export default function EncryptSheet() {
   const tab = useActive();
   const helpers = useStore((s) => s.helpers);
-  const { closeSheet, toast, busy, refreshHelpers } = useStore();
+  const { closeSheet, toast, busy, refreshHelpers } = useActions('closeSheet', 'toast', 'busy', 'refreshHelpers');
   const [user, setUser] = useState(''); const [user2, setUser2] = useState(''); const [owner, setOwner] = useState('');
   const [print, setPrint] = useState(true); const [copy, setCopy] = useState(true); const [annotate, setAnnotate] = useState(true); const [modify, setModify] = useState(false);
   const [bits, setBits] = useState('256');

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Callout, Empty } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useStore, useActive, useActions } from '../state/store.js';
 import { launchTool } from '../tools/registry.js';
 import { auditSpace } from '../core/structure.js';
 import { formatBytes } from '../core/util.js';
@@ -16,7 +16,7 @@ const ADVICE = {
 
 export default function SpaceAuditSheet() {
   const tab = useActive();
-  const { closeSheet, toast } = useStore();
+  const { closeSheet, toast } = useActions('closeSheet', 'toast');
   const [report, setReport] = useState(null);
 
   useEffect(() => {

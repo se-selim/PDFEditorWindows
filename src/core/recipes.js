@@ -9,6 +9,7 @@ import * as ops from './pdfOps.js';
 import { addBates } from './bates.js';
 import { convertToPdfA } from './pdfa.js';
 import { flattenAnnotations } from './annotWriter.js';
+import { checkpoint } from './tasks.js';
 
 const text = (key, label, def = '', extra = {}) => ({ key, label, type: 'text', default: def, ...extra });
 const select = (key, label, options, def) => ({ key, label, type: 'select', options, default: def ?? options[0][0] });
@@ -34,7 +35,7 @@ export const STEPS = {
     params: [select('lang', 'Language', [['eng', 'English'], ['deu', 'German'], ['fra', 'French'], ['spa', 'Spanish'], ['ita', 'Italian'], ['por', 'Portuguese'], ['nld', 'Dutch']]), check('skipText', 'Skip pages that already have text')],
     async run(bytes, p, ctx) {
       if (!ctx.services?.ocr) throw new Error('OCR is not available here.');
-      const r = await ctx.services.ocr(bytes, { lang: p.lang, skipText: p.skipText, onProgress: ctx.onProgress });
+      const r = await ctx.services.ocr(bytes, { lang: p.lang, skipText: p.skipText, onProgress: ctx.onProgress, signal: ctx.signal });
       if (r.pages === 0) ctx.note('OCR: every page already had text.');
       else ctx.note(`OCR: added searchable text to ${r.pages} page${r.pages === 1 ? '' : 's'}.`);
       return r.bytes;
@@ -110,7 +111,7 @@ export const STEPS = {
     params: [],
     async run(bytes, _p, ctx) {
       if (!ctx.services?.compress) throw new Error('qpdf is not available, so the file cannot be compressed.');
-      const out = await ctx.services.compress(bytes);
+      const out = await ctx.services.compress(bytes, { signal: ctx.signal });
       if (out.length < bytes.length) ctx.note(`Compressed ${Math.round((1 - out.length / bytes.length) * 100)}%.`);
       return out.length < bytes.length ? out : bytes;
     },
@@ -120,7 +121,7 @@ export const STEPS = {
     params: [],
     async run(bytes, _p, ctx) {
       if (!ctx.services?.linearize) throw new Error('qpdf is not available, so the file cannot be web-optimized.');
-      return ctx.services.linearize(bytes);
+      return ctx.services.linearize(bytes, { signal: ctx.signal });
     },
   },
 };
@@ -161,19 +162,23 @@ export function validateRecipe(recipe) {
  * Returns { bytes, notes: [], warnings: [] }. Throws with the failing step named.
  */
 export async function runRecipe(bytes, recipe, ctx = {}) {
+  checkpoint(ctx.signal);
   const { errors } = validateRecipe(recipe);
   if (errors.length) throw new Error(errors[0]);
   const notes = [], warnings = [];
   const run = { ...ctx, state: ctx.state || {}, note: (m) => notes.push(m), warn: (m) => warnings.push(m) };
   let out = bytes;
   for (let i = 0; i < recipe.steps.length; i++) {
+    checkpoint(ctx.signal);
     const s = recipe.steps[i];
     const def = STEPS[s.type];
     ctx.onStep?.(i, def.label);
     const params = { ...newStep(s.type).params, ...s.params };
     try {
       out = await def.run(out, params, run);
+      checkpoint(ctx.signal);
     } catch (e) {
+      checkpoint(ctx.signal);
       throw new Error(`${def.label}: ${e.message}`);
     }
   }

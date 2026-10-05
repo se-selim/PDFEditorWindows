@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Callout, Empty, Field, Icon, Select, Tabs } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useStore, useActive, useActions } from '../state/store.js';
 import { inventory, judge, PROFILES, STATUS } from '../core/preflight.js';
 import { convertToPdfA, parseVeraPdfReport, veraFlavour } from '../core/pdfa.js';
 import { api, deliver, suggestName } from './common.js';
@@ -26,7 +26,7 @@ function CheckRow({ check }) {
 
 export default function PreflightSheet({ mode: initialMode = 'preflight' }) {
   const tab = useActive();
-  const { closeSheet, toast, busy } = useStore();
+  const { closeSheet, toast, busy } = useActions('closeSheet', 'toast', 'busy');
   const [mode, setMode] = useState(initialMode);
   const [profile, setProfile] = useState(initialMode === 'pdfa' ? 'pdfa' : 'print');
   const [inv, setInv] = useState(null);

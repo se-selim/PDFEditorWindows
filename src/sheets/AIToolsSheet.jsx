@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import Modal from '../components/Modal.jsx';
 import { Button, Icon, Segmented, Callout, Input, Field } from '../components/ui.jsx';
-import { useStore, useActive } from '../state/store.js';
+import { useStore, useActive, useActions } from '../state/store.js';
 import { buildContext, promptBody, truncationNote, TOOLS_SYSTEM, complete, TASKS, SCOPES, parseMetadata, parseBookmarks } from '../core/ai.js';
 import { marked } from 'marked';
 import AISettingsSheet from './AISettingsSheet.jsx';
+import AIContentReport from '../components/AIContentReport.jsx';
 import { setMetadata, setOutline } from '../core/pdfOps.js';
 import { pageOp } from '../state/menuActions.js';
 import { saveBytesAs, suggestName } from './common.js';
@@ -14,7 +15,7 @@ export default function AIToolsSheet() {
   const tab = useActive();
   const ai = useStore((s) => s.settings.ai);
   const selectedText = useStore((s) => s.ui.selectedText);
-  const { closeSheet, toast, openSheet } = useStore();
+  const { closeSheet, toast, openSheet } = useActions('closeSheet', 'toast', 'openSheet');
   const [task, setTask] = useState(TASKS[0]);
   const [scope, setScope] = useState('document');
   const [input, setInput] = useState('');
@@ -23,6 +24,7 @@ export default function AIToolsSheet() {
   const [ctx, setCtx] = useState(null);
   const [ready, setReady] = useState(null);
   const [parsed, setParsed] = useState(null);
+  const [reportContent, setReportContent] = useState(null);
   useEffect(() => { window.pdfEditor.secretHas(`ai:${ai.provider}`).then((h) => setReady(h || ai.provider === 'ollama' || (ai.provider === 'custom' && !ai.customRequiresKey))); }, [ai.provider, ai.customRequiresKey]);
   const run = async () => {
     setLoading(true); setOutput(''); setParsed(null);
@@ -49,7 +51,7 @@ export default function AIToolsSheet() {
     if (task.id === 'bookmarks' && parsed?.length) { closeSheet(); await pageOp('AI bookmarks', (b) => setOutline(b, parsed.map((x) => ({ ...x, items: [] })))); toast(`${parsed.length} bookmarks added`, { icon: 'check' }); }
   };
   return (
-    <Modal title="AI Tools" icon="WandSparkles" subtitle={`${ai.provider} · ${ai.model}`} onClose={closeSheet} width={900} tall
+    <><Modal title="AI Tools" icon="WandSparkles" subtitle={`${ai.provider} · ${ai.model}`} onClose={closeSheet} width={900} tall
       footer={ready ? <><Segmented size="sm" value={scope} onChange={setScope} options={SCOPES.map((s) => [s.id, s.label])} /><span style={{ flex: 1 }} />{output && !output.startsWith('⚠️') && <><Button icon="Copy" onClick={async () => { await window.pdfEditor.clipboardWriteText(output); toast('Copied', { icon: 'check' }); }}>Copy</Button><Button icon="Download" onClick={async () => { const ext = task.output === 'data' ? 'csv' : 'md'; const p = await saveBytesAs(new TextEncoder().encode(output), { defaultPath: suggestName(tab, task.id, ext), filters: [{ name: ext.toUpperCase(), extensions: [ext] }] }); if (p) toast('Saved', { icon: 'check' }); }}>Save…</Button></>}{task.id === 'extractData' && parsed?.length > 0 && <Button variant="primary" icon="Sheet" onClick={saveExcel}>Save as Excel</Button>}{task.writes && parsed && <Button variant="primary" icon="FilePen" onClick={applyWrite}>{task.id === 'metadata' ? 'Write metadata into PDF' : `Add ${parsed.length} bookmarks`}</Button>}{(!task.writes || !parsed) && <Button variant="primary" icon="Sparkles" onClick={run} loading={loading} disabled={task.needsInput && !input.trim()}>Run {task.title}</Button>}</> : null}>
       {ready === false ? <><Callout kind="pro">Choose a provider and paste your API key to enable AI tools.</Callout><AISettingsSheet embedded onDone={() => setReady(true)} /></> : (
         <div className="ai-tools">
@@ -59,6 +61,7 @@ export default function AIToolsSheet() {
             {task.needsInput && <Field label={task.needsInput}><Input value={input} onChange={(e) => setInput(e.target.value)} placeholder="e.g. Spanish" /></Field>}
             {loading && <div className="ai-msg assistant"><Icon name="Loader2" size={16} className="spin" /> Working on {ctx?.label || 'the document'}…</div>}
             {output && <div className={`ai-output ${task.output === 'data' ? 'mono' : ''}`}>{task.output === 'data' ? <pre>{output}</pre> : <div className="md" dangerouslySetInnerHTML={{ __html: marked.parse(output) }} />}</div>}
+            {output && !output.startsWith('⚠️') && <Button size="sm" icon="Flag" onClick={() => setReportContent(output)}>Report response</Button>}
             {ctx && truncationNote(ctx) && <Callout kind="warn">{truncationNote(ctx)}</Callout>}
             {task.id === 'metadata' && parsed && <Callout kind="success">Title: {parsed.title} · Subject: {parsed.subject} · Keywords: {parsed.keywords}</Callout>}
             {task.id === 'extractData' && parsed && <Callout kind={parsed.length ? 'success' : 'info'}>{parsed.length ? `${parsed.length} table${parsed.length === 1 ? '' : 's'} found (${parsed.map((t) => `${t.title}: ${t.rows.length - 1} rows`).join(' · ')}).` : 'No tables were found in this scope.'}</Callout>}
@@ -67,6 +70,6 @@ export default function AIToolsSheet() {
           </div>
         </div>
       )}
-    </Modal>
+    </Modal>{reportContent !== null && <AIContentReport content={reportContent} provider={ai.provider} model={ai.model} onClose={() => setReportContent(null)} />}</>
   );
 }
