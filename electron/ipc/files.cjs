@@ -60,7 +60,7 @@ function register() {
 
   ipcMain.handle('dialog:message', async (event, opts = {}) => {
     const result = await dialog.showMessageBox(ownerWindow(event), {
-      type: opts.type || 'question', title: opts.title || 'PDF Editor', message: opts.message || '',
+      type: opts.type || 'question', title: opts.title || 'SKPdfEditor', message: opts.message || '',
       detail: opts.detail, buttons: opts.buttons || ['OK'], defaultId: opts.defaultId ?? 0, cancelId: opts.cancelId ?? (opts.buttons ? opts.buttons.length - 1 : 0),
       noLink: true,
     });

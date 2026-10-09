@@ -36,6 +36,9 @@ protocol.registerSchemesAsPrivileged([
 // recent files and settings) is left alone
 if (smokeMode) app.setPath('userData', process.env.PDFEDITOR_SMOKE_PROFILE || path.join(app.getPath('temp'), 'pdfeditor-smoke-profile'));
 else if (isStorePackage()) app.setPath('userData', path.join(app.getPath('appData'), 'PDF Editor Store'));
+// The app was renamed from "PDF Editor" to SKPdfEditor. Electron derives userData from the
+// product name, so pin the original folder to keep existing licences, keys and settings.
+else app.setPath('userData', path.join(app.getPath('appData'), 'PDF Editor'));
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -53,7 +56,7 @@ if (!gotLock) {
   });
 }
 
-// Explorer launches ("Combine with PDF Editor", "Convert to PDF with PDF Editor")
+// Explorer launches ("Combine with SKPdfEditor", "Convert to PDF with SKPdfEditor")
 let pendingShell = [];
 function sendShellAction(action) {
   if (mainWindow && !mainWindow.webContents.isLoading()) mainWindow.webContents.send('shell-action', action);
@@ -75,7 +78,7 @@ function createWindow() {
   const win = new BrowserWindow({
     width: 1480, height: 940, minWidth: 1024, minHeight: 640,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1d21' : '#f3f4f6',
-    title: 'PDF Editor',
+    title: 'SKPdfEditor',
     show: false,
     frame: false,
     titleBarStyle: 'hidden',
@@ -173,7 +176,7 @@ function registerWindowIpc() {
   ipcMain.handle('window:isMaximized', () => !!mainWindow?.isMaximized());
   ipcMain.handle('window:fullscreen', () => { if (mainWindow) mainWindow.setFullScreen(!mainWindow.isFullScreen()); });
   ipcMain.handle('window:dirty', (_e, dirty) => { mainWindow?.setDocumentEdited(!!dirty); });
-  ipcMain.handle('window:title', (_e, t) => { mainWindow?.setTitle(t || 'PDF Editor'); });
+  ipcMain.handle('window:title', (_e, t) => { mainWindow?.setTitle(t || 'SKPdfEditor'); });
   ipcMain.handle('app:thirdParty', () => {
     const candidates = [path.join(process.resourcesPath || '', 'THIRD-PARTY-LICENSES.txt'), path.join(__dirname, '..', 'resources', 'THIRD-PARTY-LICENSES.txt')];
     for (const c of candidates) if (fs.existsSync(c)) return fs.readFileSync(c, 'utf8');
@@ -224,5 +227,5 @@ app.on('window-all-closed', () => { if (!isMac || smokeMode) app.quit(); });
 
 process.on('uncaughtException', (err) => {
   console.error(err);
-  if (app.isReady() && !smokeMode) dialog.showErrorBox('PDF Editor', err.message);
+  if (app.isReady() && !smokeMode) dialog.showErrorBox('SKPdfEditor', err.message);
 });

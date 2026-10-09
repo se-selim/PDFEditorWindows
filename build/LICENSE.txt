@@ -1,4 +1,4 @@
-PDF Editor — End User Licence
+SKPdfEditor — End User Licence
 
 Copyright (c) 2026 SK Systems LLC. All rights reserved.
 

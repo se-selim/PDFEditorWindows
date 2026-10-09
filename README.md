@@ -1,4 +1,4 @@
-# PDF Editor for Windows
+# SKPdfEditor for Windows
 
 A **full-featured, local-first Windows PDF editor** — the Windows edition of the macOS
 [PDFEditorApp](../PDFEditorApp), with the same tool set, the same free/Pro split and the

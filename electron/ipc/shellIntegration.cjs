@@ -1,7 +1,7 @@
 // Windows Explorer right-click commands.
 //
-//   PDFs:                    "Combine with PDF Editor"
-//   images, Office, text:    "Convert to PDF with PDF Editor"
+//   PDFs:                    "Combine with SKPdfEditor"
+//   images, Office, text:    "Convert to PDF with SKPdfEditor"
 //
 // The commands live under HKCU\Software\Classes\SystemFileAssociations, so
 // they need no administrator rights and never take over the file type from
@@ -16,8 +16,8 @@ const { isStorePackage } = require('../distribution.cjs');
 const ROOT = 'HKCU\\Software\\Classes\\SystemFileAssociations';
 const CONVERTIBLE = ['.jpg', '.jpeg', '.png', '.bmp', '.gif', '.tif', '.tiff', '.webp', '.docx', '.doc', '.xlsx', '.xls', '.pptx', '.ppt', '.odt', '.ods', '.odp', '.rtf', '.txt', '.md', '.html', '.htm'];
 const VERBS = [
-  { key: 'PDFEditor.Combine', label: 'Combine with PDF Editor', action: 'combine', exts: ['.pdf'] },
-  { key: 'PDFEditor.ToPdf', label: 'Convert to PDF with PDF Editor', action: 'convert', exts: CONVERTIBLE },
+  { key: 'PDFEditor.Combine', label: 'Combine with SKPdfEditor', action: 'combine', exts: ['.pdf'] },
+  { key: 'PDFEditor.ToPdf', label: 'Convert to PDF with SKPdfEditor', action: 'convert', exts: CONVERTIBLE },
 ];
 
 const reg = (args) => new Promise((resolve, reject) => {
@@ -32,7 +32,7 @@ function commandFor(action) {
 }
 
 async function register() {
-  if (isStorePackage()) throw new Error('Explorer right-click registration is unavailable in the Store edition. Use Open with PDF Editor instead.');
+  if (isStorePackage()) throw new Error('Explorer right-click registration is unavailable in the Store edition. Use Open with SKPdfEditor instead.');
   if (process.platform !== 'win32') throw new Error('Explorer integration is only available on Windows.');
   for (const v of VERBS) {
     for (const ext of v.exts) {

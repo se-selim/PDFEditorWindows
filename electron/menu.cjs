@@ -141,7 +141,7 @@ function buildMenu({ getWindow, recents = [] }) {
         a('Third-Party Licences', 'app.thirdParty'),
         { label: 'Website', click: () => shell.openExternal('https://se-selim.github.io/PDFEditorApp/') },
         sep,
-        a('About PDF Editor', 'app.about'),
+        a('About SKPdfEditor', 'app.about'),
       ],
     },
   ];

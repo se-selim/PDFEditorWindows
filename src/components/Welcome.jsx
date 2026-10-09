@@ -13,7 +13,7 @@ export default function Welcome() {
     <div className="welcome">
       <div className="welcome-inner">
         <div className="welcome-logo"><Icon name="FileText" size={34} /></div>
-        <h1>PDF Editor</h1>
+        <h1>SKPdfEditor</h1>
         <p>Read, annotate, organise and convert PDF documents — everything runs on this PC.</p>
         <div className="welcome-actions">
           <button className="btn btn-primary btn-lg" onClick={open}><Icon name="FolderOpen" /> Open PDF…</button>

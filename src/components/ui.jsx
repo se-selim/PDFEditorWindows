@@ -96,7 +96,7 @@ export function Callout({ kind = 'info', icon, children }) {
   const icons = { info: 'Info', warn: 'TriangleAlert', error: 'CircleX', success: 'CircleCheck', pro: 'Sparkles' };
   return <div className={`callout callout-${kind}`}><Icon name={icon || icons[kind]} size={15} /><div>{children}</div></div>;
 }
-export function ProBadge() { return <span className="pro-badge" title="Included in PDF Editor Pro">PRO</span>; }
+export function ProBadge() { return <span className="pro-badge" title="Included in SKPdfEditor Pro">PRO</span>; }
 export function Empty({ icon = 'FileSearch', title, hint }) {
   return <div className="empty"><Icon name={icon} size={34} /><strong>{title}</strong>{hint && <small>{hint}</small>}</div>;
 }

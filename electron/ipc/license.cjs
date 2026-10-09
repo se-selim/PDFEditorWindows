@@ -56,7 +56,7 @@ function verify(key, { publicKeyBase64 = PUBLIC_KEY_BASE64, majorVersion = appMa
   };
   if (license.maxMajorVersion < majorVersion) {
     return { ok: false, code: 'versionNotCovered', license,
-      error: `This licence covers PDF Editor ${license.maxMajorVersion}.x, but this is version ${majorVersion}.x. An upgrade is required for this version.` };
+      error: `This licence covers SKPdfEditor ${license.maxMajorVersion}.x, but this is version ${majorVersion}.x. An upgrade is required for this version.` };
   }
   return { ok: true, license };
 }

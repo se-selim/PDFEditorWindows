@@ -9,7 +9,7 @@
 !macroend
 
 !macro PDFEditorConvert EXT
-  !insertmacro PDFEditorVerb "${EXT}" "PDFEditor.ToPdf" "Convert to PDF with PDF Editor" "convert"
+  !insertmacro PDFEditorVerb "${EXT}" "PDFEditor.ToPdf" "Convert to PDF with SKPdfEditor" "convert"
 !macroend
 
 !macro PDFEditorRemove EXT KEY
@@ -17,7 +17,7 @@
 !macroend
 
 !macro customInstall
-  !insertmacro PDFEditorVerb ".pdf" "PDFEditor.Combine" "Combine with PDF Editor" "combine"
+  !insertmacro PDFEditorVerb ".pdf" "PDFEditor.Combine" "Combine with SKPdfEditor" "combine"
   !insertmacro PDFEditorConvert ".jpg"
   !insertmacro PDFEditorConvert ".jpeg"
   !insertmacro PDFEditorConvert ".png"

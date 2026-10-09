@@ -202,7 +202,7 @@ export async function runSmoke({ outDir, check }) {
         { id: 'a1', type: 'highlight', page: 1, rect: [50, 700, 300, 720], color: '#ffd400', opacity: 1 },
         { id: 'a2', type: 'rect', page: 1, rect: [50, 500, 250, 600], color: '#e11d48', width: 3 },
         { id: 'a3', type: 'ink', page: 1, rect: [100, 100, 300, 200], color: '#2563eb', width: 2, paths: [[[100, 100], [150, 180], [300, 200]]] },
-        { id: 'a4', type: 'text', page: 1, rect: [320, 500, 520, 560], text: 'Hello from PDF Editor', fontSize: 14, textColor: '#111111' },
+        { id: 'a4', type: 'text', page: 1, rect: [320, 500, 520, 560], text: 'Hello from SKPdfEditor', fontSize: 14, textColor: '#111111' },
         { id: 'a5', type: 'note', page: 1, rect: [400, 700, 420, 720], color: '#ffd400', text: 'A sticky note' },
         { id: 'a6', type: 'stamp', page: 1, rect: [300, 300, 480, 360], text: 'APPROVED', color: '#16a34a' },
         { id: 'a7', type: 'arrow', page: 1, rect: [100, 300, 250, 400], line: [100, 300, 250, 400], color: '#f97316', width: 3 },

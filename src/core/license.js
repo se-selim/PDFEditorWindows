@@ -26,7 +26,7 @@ export const PRO_FEATURES = {
 };
 
 export const PRO_PITCH = {
-  headline: 'Unlock PDF Editor Pro',
+  headline: 'Unlock SKPdfEditor Pro',
   bullets: [
     ['convert', 'Office conversion — Word, Excel, PowerPoint, ODF'],
     ['ocr', 'OCR for scans and photos'],

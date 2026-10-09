@@ -12,7 +12,7 @@ export default function TitleBar() {
   const open = async () => { const paths = await window.pdfEditor.openFiles({ kind: 'pdf', multi: true }); for (const p of paths || []) await openPath(p); };
   return (
     <header className={`titlebar ${isMac ? 'mac' : ''}`}>
-      <div className="brand"><span className="brand-mark"><Icon name="FileText" size={13} /></span><span>PDF Editor</span></div>
+      <div className="brand"><span className="brand-mark"><Icon name="FileText" size={13} /></span><span>SKPdfEditor</span></div>
       <div className="tabs" role="tablist">
         {tabs.map((t) => (
           <div key={t.id} role="tab" className={`tab ${t.id === activeId ? 'active' : ''}`} onClick={() => setActive(t.id)} onAuxClick={(e) => { if (e.button === 1) closeTab(t.id); }} title={t.path || t.name}>

@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { root } from './store-config.mjs';
 
-const executable = path.join(root, 'release/store-test/win-unpacked/PDF Editor.exe');
+const executable = path.join(root, 'release/store-test/win-unpacked/SKPdfEditor.exe');
 const runId = String(Date.now());
 const outDir = path.join(root, 'release/store-runtime-check', runId);
 if (!existsSync(executable)) throw new Error('Build the test package first: npm run dist:store:test');

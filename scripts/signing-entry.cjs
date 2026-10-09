@@ -183,7 +183,7 @@ async function signPdf(pdfBytes, options = {}) {
       signatureLength,
       subFilter: pades ? SUBFILTER_ETSI_CADES_DETACHED : SUBFILTER_ADOBE_PKCS7_DETACHED,
       widgetRect,
-      appName: 'PDF Editor',
+      appName: 'SKPdfEditor',
     });
 
     if (appearance && widgetRect.some((v) => v !== 0)) await drawWidgetAppearance(doc, target, widgetRect, appearance);

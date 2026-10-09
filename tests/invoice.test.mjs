@@ -73,8 +73,8 @@ test('the Factur-X XMP declares its fx: properties in an extension schema', asyn
   // Info and XMP must agree
   assert.equal(doc.getSubject(), 'Factur-X / ZUGFeRD electronic invoice');
   assert.match(xmp, /<dc:description><rdf:Alt><rdf:li xml:lang="x-default">Factur-X \/ ZUGFeRD electronic invoice<\/rdf:li>/);
-  assert.equal(doc.getProducer(), 'PDF Editor');
-  assert.match(xmp, /<pdf:Producer>PDF Editor<\/pdf:Producer>/);
+  assert.equal(doc.getProducer(), 'SKPdfEditor');
+  assert.match(xmp, /<pdf:Producer>SKPdfEditor<\/pdf:Producer>/);
   assert.match(xmp, /<rdf:li xml:lang="x-default">Invoice INV-7<\/rdf:li>/);
 });
 

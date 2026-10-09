@@ -1,4 +1,4 @@
-# PDF Editor website plan
+# SKPdfEditor website plan
 
 Planning date: October 3, 2026. Scope: design, content, implementation, and launch plan; no website has been deployed.
 

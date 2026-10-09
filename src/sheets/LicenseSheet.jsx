@@ -19,7 +19,7 @@ export default function LicenseSheet() {
   return (
     <Modal title="Licence" icon="BadgeCheck" onClose={closeSheet} width={540} footer={<><Button variant="primary" onClick={closeSheet}>Done</Button></>}>
       {l ? <>
-        <Callout kind="success"><b>PDF Editor Pro is active.</b><br />Licensed to {l.email} · order {l.orderId} · {l.seats} machines · covers version {l.maxMajorVersion}.x</Callout>
+        <Callout kind="success"><b>SKPdfEditor Pro is active.</b><br />Licensed to {l.email} · order {l.orderId} · {l.seats} machines · covers version {l.maxMajorVersion}.x</Callout>
         <p className="muted">Licences are verified offline with an Ed25519 signature. There is no licence server, so Pro keeps working without a network.</p>
         <Button variant="danger-ghost" icon="LogOut" onClick={async () => { await window.pdfEditor.licenseDeactivate(); await refreshLicense(); toast('Licence removed from this PC'); }}>Remove licence from this PC</Button>
       </> : <>

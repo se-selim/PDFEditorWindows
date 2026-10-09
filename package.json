@@ -29,7 +29,7 @@
   },
   "build": {
     "appId": "com.sksystems.pdfeditor",
-    "productName": "PDF Editor",
+    "productName": "SKPdfEditor",
     "copyright": "Copyright © 2026 SK Systems LLC",
     "directories": {
       "output": "release",
@@ -72,7 +72,7 @@
         }
       ],
       "icon": "build/icon.png",
-      "artifactName": "PDF-Editor-Setup-${version}.${ext}",
+      "artifactName": "SKPdfEditor-Setup-${version}.${ext}",
       "fileAssociations": [
         {
           "ext": "pdf",
@@ -88,7 +88,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "PDF Editor",
+      "shortcutName": "SKPdfEditor",
       "license": "build/LICENSE.txt",
       "include": "build/installer.nsh"
     },

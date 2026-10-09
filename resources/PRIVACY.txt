@@ -1,9 +1,9 @@
-PDF Editor for Windows — Privacy Policy
+SKPdfEditor for Windows — Privacy Policy
 Publisher: SK Systems LLC
 Last updated: October 3, 2026
 
 Documents and local storage
-PDF Editor processes documents on your computer. Ordinary reading, editing,
+SKPdfEditor processes documents on your computer. Ordinary reading, editing,
 conversion, compression, signing and OCR do not upload your documents to the
 publisher. The app does not include publisher-operated analytics or telemetry.
 Preferences, recent-file paths, trial information and an activated license are

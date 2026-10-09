@@ -1,4 +1,4 @@
-# PDF Editor for Windows — build plan
+# SKPdfEditor for Windows — build plan
 
 Goal: a complete Windows desktop PDF editor with feature parity to the macOS
 `PDFEditorApp` (SwiftUI/PDFKit), built so it can be developed and smoke-tested on

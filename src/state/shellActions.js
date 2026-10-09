@@ -1,5 +1,5 @@
-// What to do when Windows Explorer hands files over ("Combine with PDF Editor",
-// "Convert to PDF with PDF Editor"). The main process gathers the files of one
+// What to do when Windows Explorer hands files over ("Combine with SKPdfEditor",
+// "Convert to PDF with SKPdfEditor"). The main process gathers the files of one
 // selection into a single action before it arrives here.
 import { useStore } from './store.js';
 

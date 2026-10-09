@@ -21,7 +21,7 @@ const TOOLS = {
       ? ['C:\\Program Files\\qpdf\\bin\\qpdf.exe', 'C:\\Program Files (x86)\\qpdf\\bin\\qpdf.exe', 'C:\\qpdf\\bin\\qpdf.exe']
       : ['/opt/homebrew/bin/qpdf', '/usr/local/bin/qpdf', '/opt/local/bin/qpdf', '/usr/bin/qpdf'],
     installHint: isWin
-      ? 'Download qpdf from https://github.com/qpdf/qpdf/releases (or run scripts\\fetch-helpers.ps1) and restart PDF Editor.'
+      ? 'Download qpdf from https://github.com/qpdf/qpdf/releases (or run scripts\\fetch-helpers.ps1) and restart SKPdfEditor.'
       : 'Install with: brew install qpdf',
   },
   soffice: {

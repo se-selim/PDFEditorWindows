@@ -136,7 +136,7 @@ export const useStore = create((set, get) => ({
     set((st) => ({ tabs: existing ? st.tabs.map((t) => (t.id === existing.id ? tab : t)) : [...st.tabs, tab], activeId: tab.id, ui: { ...st.ui, compareMode: false, selectedAnnotId: null } }));
     if (path) api().recentsAdd(path).then((r) => set({ recents: r })).catch(() => {});
     getOutline(pdf).then((outline) => get().patchTab(tab.id, { outline })).catch(() => {});
-    api().setTitle(`${name} — PDF Editor`);
+    api().setTitle(`${name} — SKPdfEditor`);
     return tab;
   },
 
@@ -151,7 +151,7 @@ export const useStore = create((set, get) => ({
     set((s) => ({ tabs: [...s.tabs, tab], activeId: tab.id }));
   },
 
-  setActive(id) { set((s) => ({ activeId: id, ui: { ...s.ui, selectedAnnotId: null } })); const t = get().active(); api().setTitle(t?.name ? `${t.name} — PDF Editor` : 'PDF Editor'); },
+  setActive(id) { set((s) => ({ activeId: id, ui: { ...s.ui, selectedAnnotId: null } })); const t = get().active(); api().setTitle(t?.name ? `${t.name} — SKPdfEditor` : 'SKPdfEditor'); },
 
   async closeTab(id, { force = false } = {}) {
     if (!force && get().ui.busy) { get().toast('Finish or cancel the running operation before closing a tab.'); return false; }
@@ -263,7 +263,7 @@ export const useStore = create((set, get) => ({
         }
       });
       api().recentsAdd(path).then((r) => set({ recents: r })).catch(() => {});
-      api().setTitle(`${baseName(path)} — PDF Editor`);
+      api().setTitle(`${baseName(path)} — SKPdfEditor`);
       get().toast(`Saved ${baseName(path)}`, { icon: 'check' });
       return true;
     } catch (e) { get().toast(`Save failed: ${friendlyError(e)}`, { error: true }); return false; }

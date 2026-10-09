@@ -85,7 +85,7 @@ export function invoiceHtml(inv) {
 <table><thead><tr><th>Description</th><th class="n">Qty</th><th class="n">Unit price</th><th class="n">Amount</th></tr></thead><tbody>${rows}</tbody></table>
 <div class="totals"><div><span>Subtotal</span><span>${cur}${money(subtotal)}</span></div><div><span>Tax (${escapeHtml(String(inv.taxRate || 0))}%)</span><span>${cur}${money(tax)}</span></div><div class="grand"><span>Total</span><span>${cur}${money(grandTotal)}</span></div></div>
 ${inv.notes ? `<div class="notes">${escapeHtml(inv.notes)}</div>` : ''}
-<div class="foot">Generated with PDF Editor</div>
+<div class="foot">Generated with SKPdfEditor</div>
 </body></html>`;
 }
 
@@ -141,7 +141,7 @@ export async function embedFacturX(pdfBytes, xml, inv) {
   const now = new Date(Math.floor(Date.now() / 1000) * 1000);
   const title = `Invoice ${inv.number}`;
   const subject = 'Factur-X / ZUGFeRD electronic invoice';
-  const producer = 'PDF Editor';
+  const producer = 'SKPdfEditor';
   doc.setTitle(title);
   doc.setSubject(subject);
   doc.setProducer(producer);

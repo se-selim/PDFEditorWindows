@@ -13,7 +13,7 @@ export default function AIContentReport({ content, provider, model, onClose }) {
     setSending(true);
     try {
       const info = appInfo || await window.pdfEditor.appInfo();
-      const report = `AI content report\nPDF Editor ${info.version}\nProvider: ${provider}\nModel: ${model}\n\nConcern:\n${reason.trim()}\n\nResponse:\n${response.trim()}`;
+      const report = `AI content report\nSKPdfEditor ${info.version}\nProvider: ${provider}\nModel: ${model}\n\nConcern:\n${reason.trim()}\n\nResponse:\n${response.trim()}`;
       await window.pdfEditor.clipboardWriteText(report);
       await window.pdfEditor.openExternal(info.supportUrl);
       toast('Report copied. Paste it into the support form to send it.');

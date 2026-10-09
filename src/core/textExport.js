@@ -106,7 +106,7 @@ export async function toDocx(pagesLines, title = 'Document') {
       else children.push(new Paragraph({ children: [new TextRun(b.text)], spacing: { after: 160 } }));
     }
   });
-  const doc = new Document({ creator: 'PDF Editor', title, sections: [{ children }] });
+  const doc = new Document({ creator: 'SKPdfEditor', title, sections: [{ children }] });
   const blob = await Packer.toBlob(doc);
   return new Uint8Array(await blob.arrayBuffer());
 }

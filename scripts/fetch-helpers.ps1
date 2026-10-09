@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Stage the external engines that PDF Editor bundles on Windows:
+  Stage the external engines that SKPdfEditor bundles on Windows:
     helpers\qpdf\bin\qpdf.exe              (compress, linearize, repair, AES-256)
     helpers\LibreOffice\program\soffice.exe (Office <-> PDF conversion)
 

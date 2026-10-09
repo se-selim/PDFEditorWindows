@@ -65,7 +65,7 @@ test('the ICC tone curve is the sRGB curve, not a plain gamma', () => {
 });
 
 test('XMP carries the PDF/A identification and escapes user text', () => {
-  const xmp = buildXmp({ part: 2, conformance: 'B', title: 'Q&A <draft>', producer: 'PDF Editor', created: new Date('2026-01-02T03:04:05Z'), modified: new Date('2026-01-02T03:04:05Z') });
+  const xmp = buildXmp({ part: 2, conformance: 'B', title: 'Q&A <draft>', producer: 'SKPdfEditor', created: new Date('2026-01-02T03:04:05Z'), modified: new Date('2026-01-02T03:04:05Z') });
   assert.match(xmp, /<pdfaid:part>2<\/pdfaid:part>/);
   assert.match(xmp, /<pdfaid:conformance>B<\/pdfaid:conformance>/);
   assert.match(xmp, /Q&amp;A &lt;draft&gt;/);
@@ -103,8 +103,8 @@ test('Info and XMP agree, as PDF/A requires', async () => {
   assert.match(xmp, /<rdf:li xml:lang="x-default">Annual Report<\/rdf:li>/);
   assert.equal(doc.getAuthor(), 'Ada Lovelace');
   assert.match(xmp, /<rdf:li>Ada Lovelace<\/rdf:li>/);
-  assert.equal(doc.getProducer(), 'PDF Editor');
-  assert.match(xmp, /<pdf:Producer>PDF Editor<\/pdf:Producer>/);
+  assert.equal(doc.getProducer(), 'SKPdfEditor');
+  assert.match(xmp, /<pdf:Producer>SKPdfEditor<\/pdf:Producer>/);
   const created = xmp.match(/<xmp:CreateDate>([^<]+)</)[1];
   assert.equal(new Date(created).getTime(), doc.getCreationDate().getTime(), 'creation dates match to the second');
 });

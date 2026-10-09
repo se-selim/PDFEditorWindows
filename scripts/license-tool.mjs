@@ -33,7 +33,7 @@ if (cmd === 'genkey') {
   const sig = crypto.sign(null, Buffer.from(payload, 'utf8'), privateKeyFromRaw(Buffer.from(privB64, 'base64')));
   const key = `PDFED1.${b64url(Buffer.from(payload, 'utf8'))}.${b64url(sig)}`;
   console.log(key);
-  console.log(`\n--- reply template ---\nThanks for buying PDF Editor Pro! Your licence key:\n\n${key}\n\nOpen PDF Editor → Help → Licence… and paste the whole key. It works on Windows and macOS, on up to ${opt('seats', '2')} machines, with no account and no internet connection required.`);
+  console.log(`\n--- reply template ---\nThanks for buying SKPdfEditor Pro! Your licence key:\n\n${key}\n\nOpen SKPdfEditor → Help → Licence… and paste the whole key. It works on Windows and macOS, on up to ${opt('seats', '2')} machines, with no account and no internet connection required.`);
 } else if (cmd === 'verify') {
   const pub = opt('pub'), key = opt('key');
   if (!pub || !key) { console.error('usage: license-tool verify --pub <base64> --key PDFED1.…'); process.exit(2); }

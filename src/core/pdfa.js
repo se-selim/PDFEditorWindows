@@ -246,7 +246,7 @@ export async function convertToPdfA(bytes, { part = 2, title, author, loadFont, 
   const now = new Date(Math.floor(Date.now() / 1000) * 1000);
   const docTitle = (title ?? doc.getTitle() ?? '').trim() || (fallbackTitle || '').trim() || 'Untitled document';
   const created = doc.getCreationDate() ? new Date(Math.floor(doc.getCreationDate().getTime() / 1000) * 1000) : now;
-  const producer = 'PDF Editor';
+  const producer = 'SKPdfEditor';
   doc.setTitle(docTitle);
   if (author != null) doc.setAuthor(author);
   doc.setProducer(producer);

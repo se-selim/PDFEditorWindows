@@ -4,7 +4,7 @@ import { Button, Field, Input, Select, Checkbox, Tabs, Callout } from '../compon
 import { useStore, useActions } from '../state/store.js';
 import AISettingsSheet from './AISettingsSheet.jsx';
 
-/** Explorer right-click commands: "Combine with PDF Editor", "Convert to PDF with PDF Editor". */
+/** Explorer right-click commands: "Combine with SKPdfEditor", "Convert to PDF with SKPdfEditor". */
 function ExplorerIntegration() {
   const [state, setState] = useState(null);
   const [working, setWorking] = useState(false);
@@ -19,7 +19,7 @@ function ExplorerIntegration() {
   return (
     <div className="pref-section">
       <h4 className="form-heading">Windows Explorer</h4>
-      <p className="muted small">Adds <b>Combine with PDF Editor</b> for PDFs and <b>Convert to PDF with PDF Editor</b> for images, Office and text files to the right-click menu. On Windows 11 they appear under <i>Show more options</i>.</p>
+      <p className="muted small">Adds <b>Combine with SKPdfEditor</b> for PDFs and <b>Convert to PDF with SKPdfEditor</b> for images, Office and text files to the right-click menu. On Windows 11 they appear under <i>Show more options</i>.</p>
       <div className="row">
         {state.installed
           ? <><span className="ok-text">Added{state.pointsHere === false ? ' (points to another copy of the app)' : ''}</span>
@@ -62,7 +62,7 @@ export default function PreferencesSheet() {
           <tr><th>qpdf</th><td>{helpers.qpdf ? <><b>Found</b> · {helpers.qpdf}{ver.qpdf && <><br /><span className="muted">{ver.qpdf}</span></>}</> : <span className="warn-text">Not found — {helpers.qpdfHint}</span>}</td></tr>
           <tr><th>LibreOffice</th><td>{helpers.soffice ? <><b>Found</b> · {helpers.soffice}{ver.soffice && <><br /><span className="muted">{ver.soffice}</span></>}</> : <span className="warn-text">Not found — {helpers.sofficeHint}</span>}</td></tr>
           <tr><th>OCR</th><td><b>Built in</b> · tesseract.js with bundled English data</td></tr>
-          <tr><th>App</th><td>PDF Editor {appInfo?.version} · Electron {appInfo?.electron} · Chromium {appInfo?.chrome}</td></tr>
+          <tr><th>App</th><td>SKPdfEditor {appInfo?.version} · Electron {appInfo?.electron} · Chromium {appInfo?.chrome}</td></tr>
         </tbody></table>
         <Button icon="RefreshCw" onClick={check}>Check engines</Button>
       </>}
