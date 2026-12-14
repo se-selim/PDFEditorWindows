@@ -132,7 +132,7 @@ test('real electron-builder manifest declares PDF activation and required capabi
     const manifestPath = path.join(folder, 'AppxManifest.xml');
     await target.writeManifest(manifestPath, require('builder-util').Arch.x64, testIdentity.publisher, []);
     const xml = readFileSync(manifestPath, 'utf8');
-    assert.match(xml, /Publisher='CN=PDF Editor Store Test'/);
+    assert.match(xml, /Publisher=["']CN=PDF Editor Store Test["']/);
     assert.match(xml, /Version="1\.0\.0\.0"/);
     assert.match(xml, /Executable="app\\PDF Editor\.exe"/);
     assert.match(xml, /windows\.fileTypeAssociation/);
