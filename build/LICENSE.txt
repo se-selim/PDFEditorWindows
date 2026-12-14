@@ -2,8 +2,8 @@ SKPdfEditor — End User Licence
 
 Copyright (c) 2026 SK Systems LLC. All rights reserved.
 
-This software is proprietary. Reading, annotating and page management are free
-of charge. Professional tools are unlocked with a one-time licence key.
+This software is proprietary. It is free of charge for everyone, with every
+tool included. No licence key, account or subscription is needed.
 
 Bundled third-party components (qpdf, LibreOffice, tesseract.js, pdf.js,
 pdf-lib and others) are distributed under their own licences; see

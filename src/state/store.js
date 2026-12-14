@@ -33,7 +33,7 @@ export const useStore = create((set, get) => ({
   },
   style: { color: '#ffd400', opacity: 1, width: 3, fontSize: 14, textColor: '#111111', shapeColor: '#e11d48', inkColor: '#2563eb' },
   settings: loadSettings(),
-  license: { isPro: false, source: 'free', license: null, trial: { started: false, active: false, daysRemaining: 0 }, appVersion: '1.0.0' },
+  license: { isPro: true, source: 'free', license: null, trial: { started: false, active: false, daysRemaining: 0 }, appVersion: '1.0.0' },
   recents: [], helpers: { qpdf: null, soffice: null, checked: false }, appInfo: null,
 
   // ── selectors ────────────────────────────────────────────────────────────

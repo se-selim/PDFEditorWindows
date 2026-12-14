@@ -91,11 +91,11 @@ test('Store shell handlers neither query nor mutate registry, including direct I
   assert.equal(registryCalls, 0);
 });
 
-test('packaged app ignores environment overrides that would bypass paid licensing', () => {
+test('every tool is unlocked for everyone, packaged or not', () => {
   const folder = mkdtempSync(path.join(os.tmpdir(), 'pdfeditor-entitlement-'));
   try {
     writeFileSync(path.join(folder, 'entitlement.json'), '{}');
-    for (const [isPackaged, expected] of [[true, false], [false, true]]) {
+    for (const [isPackaged, expected] of [[true, true], [false, true]]) {
       const license = loadCjs('electron/ipc/license.cjs', {
         electron: { ipcMain: { handle() {} }, app: { isPackaged, getPath: () => folder, getVersion: () => '1.0.0' } },
       }, { env: { PDFEDITOR_DEBUG_ENTITLEMENT: 'pro' } });

@@ -101,9 +101,10 @@ function status() {
   if (debug === 'expired') trial = { started: true, active: false, daysRemaining: 0, expiresAt: Date.now() - 1 };
   if (debug === 'free') { trial = { started: false, active: false, daysRemaining: 0, expiresAt: null }; license = null; }
   if (debug === 'pro' && !license) license = { email: 'debug@example.com', orderId: 'DEBUG', tier: 'pro', issuedAt: Date.now(), maxMajorVersion: 99, seats: 2 };
-  const isPro = !!license || trial.active;
+  // SKPdfEditor is free for everyone: every tool is unlocked, no licence or trial needed.
+  const isPro = true;
   return {
-    isPro, source: license ? 'license' : trial.active ? 'trial' : 'free',
+    isPro, source: 'free',
     license, licenseError, trial, appVersion: app.getVersion(), usingDevKey: PUBLIC_KEY_BASE64 === DEV_PUBLIC_KEY,
   };
 }

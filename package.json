@@ -13,7 +13,7 @@
     "start": "electron .",
     "test": "node --test tests/*.test.mjs",
     "smoke": "npm run build && electron . --smoke",
-    "dist:win": "npm run build && node scripts/check-release.mjs && electron-builder --win",
+    "dist:win": "npm run build && electron-builder --win",
     "dist:win:unsigned": "npm run build && electron-builder --win",
     "dist:win:zip": "npm run build && electron-builder --win zip",
     "pack:win": "npm run build && electron-builder --win --dir",
