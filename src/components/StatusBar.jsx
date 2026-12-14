@@ -9,11 +9,10 @@ const TOOL_LABELS = { hand: 'Hand', select: 'Select text', highlight: 'Highlight
 export default function StatusBar() {
   const tab = useActive();
   const tool = useStore((s) => s.ui.tool);
-  const license = useStore((s) => s.license);
   const { goToPage, zoomIn, zoomOut, toggleBookmark, openSheet, setZoom } = useActions('goToPage', 'zoomIn', 'zoomOut', 'toggleBookmark', 'openSheet', 'setZoom');
   const [editing, setEditing] = useState(false);
   const [val, setVal] = useState('');
-  if (!tab?.pdf) return <footer className="statusbar"><span className="status-left"><Icon name="Circle" size={8} className="dot" /> Ready</span><span className="status-right">{license.isPro ? <span className="status-pro" onClick={() => openSheet('license')}><Icon name="Sparkles" size={12} /> {license.source === 'trial' ? `Pro trial · ${license.trial.daysRemaining}d left` : 'Pro'}</span> : <span className="status-free" onClick={() => openSheet('license')}>Free · <u>Upgrade</u></span>}</span></footer>;
+  if (!tab?.pdf) return <footer className="statusbar"><span className="status-left"><Icon name="Circle" size={8} className="dot" /> Ready</span><span className="status-right"></span></footer>;
   const submit = () => { const n = parseInt(val, 10); if (n) goToPage(n); setEditing(false); };
   return (
     <footer className="statusbar">
@@ -33,8 +32,6 @@ export default function StatusBar() {
         <button onClick={zoomOut} title="Zoom out"><Icon name="Minus" size={13} /></button>
         <span className="zoom-info" onClick={() => setZoom(1)} title="Actual size">{Math.round(tab.zoom * 100)}%</span>
         <button onClick={zoomIn} title="Zoom in"><Icon name="Plus" size={13} /></button>
-        <span className="sep" />
-        {license.isPro ? <span className="status-pro" onClick={() => openSheet('license')}><Icon name="Sparkles" size={12} /> {license.source === 'trial' ? `Trial · ${license.trial.daysRemaining}d` : 'Pro'}</span> : <span className="status-free" onClick={() => openSheet('license')}>Free · <u>Upgrade</u></span>}
       </span>
     </footer>
   );

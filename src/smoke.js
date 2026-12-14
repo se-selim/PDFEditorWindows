@@ -25,9 +25,9 @@ export async function runSmoke({ outDir, check }) {
       if (status.supported || !status.managedByStore) throw new Error('Store distribution marker was not preserved.');
       return info;
     });
-    await step('store-ignores-debug-pro-override', async () => {
+    await step('store-everything-free', async () => {
       const status = await api.licenseStatus();
-      if (status.isPro || status.license?.orderId === 'DEBUG') throw new Error('Packaged app accepted a debug entitlement.');
+      if (!status.isPro || status.license?.orderId === 'DEBUG') throw new Error('Packaged app is not fully unlocked.');
       return status.source;
     });
     await step('store-privacy-without-document', async () => {

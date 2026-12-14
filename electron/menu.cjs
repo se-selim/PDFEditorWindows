@@ -137,7 +137,6 @@ function buildMenu({ getWindow, recents = [] }) {
       label: '&Help',
       submenu: [
         a('Keyboard Shortcuts', 'view.shortcuts'),
-        a('Licence…', 'app.license'),
         a('Third-Party Licences', 'app.thirdParty'),
         { label: 'Website', click: () => shell.openExternal('https://se-selim.github.io/PDFEditorApp/') },
         sep,

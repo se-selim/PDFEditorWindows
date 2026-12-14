@@ -42,7 +42,7 @@ export default function PreferencesSheet() {
   const check = async () => { await refreshHelpers(); setVer({ qpdf: await window.pdfEditor.helperVersion('qpdf'), soffice: await window.pdfEditor.helperVersion('soffice') }); };
   return (
     <Modal title="Preferences" icon="Settings" onClose={closeSheet} width={600} tall footer={<Button variant="primary" onClick={closeSheet}>Done</Button>}>
-      <Tabs value={tab} onChange={setTab} tabs={[['general', 'General', 'SlidersHorizontal'], ['ai', 'AI', 'Sparkles'], ['engines', 'Engines', 'Cpu'], ['license', 'Licence', 'BadgeCheck']]} />
+      <Tabs value={tab} onChange={setTab} tabs={[['general', 'General', 'SlidersHorizontal'], ['ai', 'AI', 'Sparkles'], ['engines', 'Engines', 'Cpu']]} />
       {tab === 'general' && <>
         <Field label="Theme"><Select value={settings.theme} onChange={(v) => saveSettings({ theme: v })} options={[['auto', 'Follow Windows'], ['light', 'Light'], ['dark', 'Dark']]} /></Field>
         <div className="grid-2">
@@ -66,7 +66,6 @@ export default function PreferencesSheet() {
         </tbody></table>
         <Button icon="RefreshCw" onClick={check}>Check engines</Button>
       </>}
-      {tab === 'license' && <Button variant="primary" icon="BadgeCheck" onClick={() => openSheet('license')}>Open licence panel</Button>}
     </Modal>
   );
 }

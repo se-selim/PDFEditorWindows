@@ -91,11 +91,11 @@ test('Store shell handlers neither query nor mutate registry, including direct I
   assert.equal(registryCalls, 0);
 });
 
-test('packaged app ignores environment overrides that would bypass paid licensing', () => {
+test('every tool is unlocked for everyone, packaged or not', () => {
   const folder = mkdtempSync(path.join(os.tmpdir(), 'pdfeditor-entitlement-'));
   try {
     writeFileSync(path.join(folder, 'entitlement.json'), '{}');
-    for (const [isPackaged, expected] of [[true, false], [false, true]]) {
+    for (const [isPackaged, expected] of [[true, true], [false, true]]) {
       const license = loadCjs('electron/ipc/license.cjs', {
         electron: { ipcMain: { handle() {} }, app: { isPackaged, getPath: () => folder, getVersion: () => '1.0.0' } },
       }, { env: { PDFEDITOR_DEBUG_ENTITLEMENT: 'pro' } });
@@ -132,7 +132,7 @@ test('real electron-builder manifest declares PDF activation and required capabi
     const manifestPath = path.join(folder, 'AppxManifest.xml');
     await target.writeManifest(manifestPath, require('builder-util').Arch.x64, testIdentity.publisher, []);
     const xml = readFileSync(manifestPath, 'utf8');
-    assert.match(xml, /Publisher='CN=PDF Editor Store Test'/);
+    assert.match(xml, /Publisher=["']CN=PDF Editor Store Test["']/);
     assert.match(xml, /Version="1\.0\.0\.0"/);
     assert.match(xml, /Executable="app\\PDF Editor\.exe"/);
     assert.match(xml, /windows\.fileTypeAssociation/);
